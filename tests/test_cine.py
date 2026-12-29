@@ -1,0 +1,55 @@
+"""python -m unittest discover tests   (CINE_SMOKE=1 also renders a small film)"""
+import os, pathlib, subprocess, sys, tempfile, time, unittest
+ROOT = pathlib.Path(__file__).resolve().parent.parent; sys.path.insert(0, str(ROOT))
+from cine import assets, audio, ff, lang, plan, sets
+HEAD = "cast a = girl\ncast b = boy\nscene kitchen\nset a .5,0 face=b\nset b -.5,0 face=a\n"
+P = lambda t: plan.plan(HEAD+t, tts=False)
+
+class Language(unittest.TestCase):
+    def test_comments_colours_and_inline(self):
+        s = lang.parse('cast a = girl topcolor=#ff0000 # red\nshot ms a ;; wait 2'); self.assertEqual(s[0]["kw"]["topcolor"], "#ff0000"); self.assertEqual([x["op"] for x in s], ["cast", "shot", "wait"])
+    def test_dialogue(self):
+        s = lang.parse("a (sad, whisper): Wait: what? [vo]")[0]; self.assertEqual((s["op"], s["args"][1], s["tags"]), ("say", "Wait: what?", ["sad", "whisper", "vo"]))
+    def test_macro(self): self.assertEqual(lang.parse("define m\nshot ms $who\nend\nuse m who=a")[0]["args"], ["ms", "a"])
+    def test_quotes(self): self.assertEqual(lang.parse('title "Two; words # here"')[0]["args"], ["Two; words # here"])
+    def test_errors_name_the_line(self):
+        for code, word in (("shot ms zed", "zed"), ("shot ms a\na flyy", "flyy"), ("shot ms a\na (sad: hi", "understand"), ("shot blah a", "size"), ('title "x', "quote"), ("scene mars", "mars"), ("prop q nonsense", "nonsense"), ("shot ms a\nfx nope", "nope"), ("shot ms a\na take stone", "stone"), ("zed: hi", "cast")):
+            with self.assertRaises(lang.SceneError, msg=code) as e: P(code)
+            self.assertIn(word, str(e.exception)); self.assertIn("line", str(e.exception))
+
+class Planning(unittest.TestCase):
+    def test_dialogue_sets_length(self):
+        s = P("shot ms a\na: One two three four five six seven eight.\nshot cu b\nb: Yes.").shots; self.assertGreater(s[0]["spec"]["dur"], s[1]["spec"]["dur"]); self.assertEqual(s[0]["spec"]["n"], round(s[0]["spec"]["dur"]*24))
+    def test_positions_carry_over(self): s = P("shot ms a\na walk 2,-1\nshot ms a\nwait 1").shots; self.assertAlmostEqual(s[1]["spec"]["actors"]["a"]["start"]["pos"][0], 2)
+    def test_parallel_and_blocking(self):
+        a = P("shot ms a\na walk 2,-1\nb nod").shots[0]["spec"]["actors"]; b = P("shot ms a\na walk 2,-1 !\nb nod").shots[0]["spec"]["actors"]; self.assertEqual(a["b"]["acts"][0]["t0"], .25); self.assertGreater(b["b"]["acts"][0]["t0"], 1)
+    def test_face_someone_placed_later(self): s = plan.plan("cast a = girl\ncast b = boy\nscene kitchen\nset a 0,0 face=b\nset b 1,0\nshot two a b\nwait 1", tts=False).shots; self.assertAlmostEqual(s[0]["spec"]["actors"]["a"]["start"]["yaw"], 90)
+    def test_every_verb(self):
+        args = dict(walk="1,1", give="q to b", put="q table", throw="q 1,1", highfive="b", fistbump="b", handshake="b", hug="b", push="b", shove="b", face="b", turn="left", reach="b", touch="b", grab="q", use="q", take="q", pick="up q", hold="q", catch="q", place="q table", drop="q", feel="sad", run="1,1", sprint="1,1", sneak="1,1", march="1,1", jog="1,1", stroll="1,1")
+        for v in sorted(plan.ALLV): P(f"prop q mug at=table\nshot ms a\na {v} {args.get(v, '')}")
+    def test_every_set_plans_and_lists_assets(self):
+        for e in sets.SETS: s = plan.plan(f"cast a = man\nscene {e} night\nshot wide a\na: Hi.", tts=False).shots; assets.needs([x["spec"] for x in s])
+    def test_every_fx(self):
+        for f in plan.FXK: P(f"shot ms a\nfx {f} at=0,0")
+    def test_examples(self):
+        for f in (ROOT/"examples").rglob("*.cine"): plan.plan(f.read_text(encoding="utf-8"), f.name, str(f.parent), tts=False)
+
+class Sound(unittest.TestCase):
+    def test_effects_are_finite(self):
+        import numpy as np
+        for k, f in audio.SFX.items(): x = f(None); self.assertTrue(np.isfinite(x).all() and 0 < abs(x).max() <= 1, k)
+    def test_mix_length(self):
+        import wave; s = P("shot ms a\nsfx bell\nwait 1.5").shots
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "a.wav"); audio.mix(s, p)
+            with wave.open(p) as w: self.assertAlmostEqual(w.getnframes()/w.getframerate(), s[0]["spec"]["dur"], places=2)
+
+@unittest.skipUnless(os.environ.get("CINE_SMOKE"), "set CINE_SMOKE=1 to render")
+class Render(unittest.TestCase):
+    def cine(self, *a, **k): return subprocess.run([sys.executable, "-m", "cine", *map(str, a)], cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=1500, env=dict(os.environ, PYTHONUTF8="1"), **k)
+    def test_film_resume_and_paste(self):
+        out = ROOT/"out"/"smoke.mp4"; out.unlink(missing_ok=True); r = self.cine("render", "tests/smoke.cine", "-o", out, "--fresh", "--workers", 2); print(r.stdout[-1500:], r.stderr[-3000:]); self.assertEqual(r.returncode, 0)
+        i = ff.run(["-i", out, "-f", "null", "-"]); self.assertEqual(i.returncode, 0); self.assertGreater(out.stat().st_size, 8000); self.assertIn("Hello Bob", out.with_suffix(".srt").read_text(encoding="utf-8")); t = time.time()
+        r = self.cine("render", "tests/smoke.cine", "-o", out); self.assertIn("0 frames to render", r.stdout); print("second run", round(time.time()-t, 1), "s")
+        code = (ROOT/"tests"/"smoke.cine").read_text(encoding="utf-8").replace("Oh!", "Oh, no!")+"go\n"; r = self.cine("render", "-o", out, input=code); print(r.stdout[-700:], r.stderr[-1500:]); self.assertEqual(r.returncode, 0); self.assertIn("1 already done", r.stdout)
+if __name__ == "__main__": unittest.main()
