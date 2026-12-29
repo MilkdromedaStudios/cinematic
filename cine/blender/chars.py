@@ -7,7 +7,7 @@ from mathutils import Vector, Matrix
 import kit, skin, strands
 from kit import mat, tex_mat, rgb, R
 from cine.config import ASSETS, CACHE
-REV = 24
+REV = 27
 MH = ASSETS/"mh"
 HAIR = dict(short="short02", crew="short01", side="short04", neat="short03", messy="cortu_short_messy_hair", afro="afro01", bob="bob01", bangs="toigo_blunt_bob_with_bangs", long="long01", straight="culturalibre_hair_01",
             ponytail="ponytail01", bun="rehmanpolanski_hair_bun_brown", braid="braid01", braids="elvs_double_mh_braid", french="elvs_french_braid_variation", shag="culturalibre_hair_05", curls="cortu_strawberry_cloud_hair", swept="culturalibre_hair_02", bob2="toigo_curled_under_bob")
@@ -106,6 +106,12 @@ def _pattern(m, kind, col):
     else: x.inputs[6].default_value = I.default_value
     L(x.outputs[2], I)
 
+def together(v, d, on, most=False):
+    """hems are folded over: move both layers the same way (outwards, by the average or by the largest step nearby) so that they do not cross"""
+    d = d.copy(); I = np.nonzero(on)[0]; q = v[I]
+    if not len(I): return d
+    c = (q.min(0)+q.max(0))/2; r = q-c; r[:, 2] = 0; r /= np.maximum(1e-6, np.linalg.norm(r, axis=1))[:, None]; m = np.maximum(0, (d[I]*r).sum(1)) if most else np.linalg.norm(d[I], axis=1); near = np.linalg.norm(q[:, None]-q[None], axis=2) < .035
+    m = np.where(near, m[None], 0).max(1) if most else m; m = (near*m[None]).sum(1)/near.sum(1); d[I] = r*m[:, None]; return d
 def under(h, cloth, co, n):
     """skin that lies close under a garment on every side can never be seen, but would push through where a knee or an elbow bends"""
     from mathutils.bvhtree import BVHTree
@@ -267,9 +273,11 @@ def build(rec):
         add("clothes", PANTS.get(g("bottom", "slacks"), g("bottom", "slacks")), "Clothes", lambda c: cloth_mat(c, g("bottomcolor", "denim")), "cloth")
         add("clothes", TOPS.get(g("top", "tshirt"), g("top", "tshirt")), "Clothes", lambda c: cloth_mat(c, g("topcolor", "blue"), g("pattern"), g("patterncolor")), "cloth")
         o = parts[-1]; nv = len(o.data.vertices); v = np.empty(nv*3); o.data.vertices.foreach_get("co", v); v = v.reshape(-1, 3); nn = np.empty(nv*3); o.data.vertices.foreach_get("normal", nn); nn = nn.reshape(-1, 3)
-        tall = np.ptp(v[:, 2]); z0 = v[:, 2].min(); w = np.clip((z0+.45*tall-v[:, 2])/(.45*tall), 0, 1); arm = np.abs(v[:, 0]) > np.abs(v[w > .5][:, 0]).max()+.02; w[arm] = 0; v += nn*(.0015+.011*np.minimum(1, w*2.2))[:, None]; v[:, 2] -= .13*tall*np.clip(w*1.5-.5, 0, 1); v = outside(v, parts[-2]); o.data.vertices.foreach_set("co", v.ravel()); body = ~(np.abs(v[:, 0]) > .30); hem = np.sort(v[body, 2])[max(1, int(body.sum()*.02))]
-        bm = bmesh.new(); bm.from_mesh(parts[-2].data); bmesh.ops.delete(bm, geom=[q for q in bm.verts if q.co.z > hem+.02], context="VERTS"); bm.to_mesh(parts[-2].data); bm.free()      # hidden waistband and pockets
+        tall = np.ptp(v[:, 2]); z0 = v[:, 2].min(); w = np.clip((z0+.45*tall-v[:, 2])/(.45*tall), 0, 1); arm = np.abs(v[:, 0]) > np.abs(v[w > .5][:, 0]).max()+.02; w[arm] = 0; v += together(v, nn*(.0015+.011*np.minimum(1, w*2.2))[:, None], w > 0); v[:, 2] -= .13*tall*np.clip(w*1.5-.5, 0, 1); v = v+together(v, outside(v, parts[-2])-v, w > 0, True); o.data.vertices.foreach_set("co", v.ravel()); body = ~(np.abs(v[:, 0]) > .30); hem = np.sort(v[body, 2])[max(1, int(body.sum()*.02))]
+        bm = bmesh.new(); bm.from_mesh(parts[-2].data); bmesh.ops.delete(bm, geom=[q for q in bm.verts if q.co.z > hem+.11], context="VERTS"); bm.to_mesh(parts[-2].data); bm.free()      # hidden waistband and pockets
     shoes = add("clothes", SHOES.get(g("shoes", "sneakers"), g("shoes", "sneakers")), "Clothes", lambda c: cloth_mat(c, g("shoecolor")), "shoes")
+    hem = min(v.co.z for o in parts if o["role"] == "cloth" for v in o.data.vertices)+.03      # trouser legs hang over the shoes: what is inside them would only poke through
+    if hem < max(v.co.z for v in shoes.data.vertices): bm = bmesh.new(); bm.from_mesh(shoes.data); bmesh.ops.delete(bm, geom=[q for q in bm.verts if q.co.z > hem], context="VERTS"); bm.to_mesh(shoes.data); bm.free()
     if kit.TEX >= 1024:
         for o in parts:
             if o["role"] == "cloth" and "sweater" not in o.name: weave(o, "denim_fabric" if g("bottom") == "jeans" and "pants" in o.name or g("outfit") == "denim" else "poly_wool_herringbone" if "pants" in o.name and g("bottom", "slacks") == "slacks" or "suit" in g("outfit", "") else "cotton_jersey")
@@ -283,6 +291,9 @@ def build(rec):
     for v in h.data.vertices:
         if any(q.group in dg for q in v.groups): dead[v.index] = True
     dead |= under(h, [o for o in parts if o["role"] == "cloth"], co, n)
+    hip = {v.index: v.name for v in h.vertex_groups if v.name == "pelvis" or v.name.startswith("thigh_")}; low = rig.data.bones["pelvis"].head_local.z-.17*np.ptp(co[:13380, 2])      # hips and upper thighs are always dressed: no body there at all
+    for v in h.data.vertices[:13380]:
+        if co[v.index, 2] > low and sum(q.weight for q in v.groups if q.group in hip) > .4: dead[v.index] = True
     for md in list(h.modifiers):
         if md.type in ("MASK", "SUBSURF"): h.modifiers.remove(md)
     eb = np.array([co[i] for i in range(n)])  # base coordinates incl. helpers
