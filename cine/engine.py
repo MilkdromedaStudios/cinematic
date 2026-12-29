@@ -51,7 +51,7 @@ class Engine:
         ensure(); s.film, s.S, s.out, s.log, s.keep, s.board, s.srt, s.sound = film, S, pathlib.Path(out), log, keep, board, srt, sound; s.shots = [x for i, x in enumerate(film.shots, 1) if not only or i in only]; s.dir = WORK/slug(film.movie["title"]); s.q = queue.Queue(); s.enc = encoder; s.bloom = bloom; s.workers = []; s.errors = {}
         s.vis = {k: S[k] for k in ("res", "spp", "engine", "tex", "subdiv", "blur", "bounces", "detail", "fmt", "step", "quality")}
         for x in s.shots:
-            x["h"] = h(RENDER_REV, _src_rev(), x["spec"], s.vis, board); x["dir"] = s.dir/"shots"/x["h"]; n = x["spec"]["n"]; x["frames"] = [int(n*.45)] if board else list(range(math.ceil(n/S["step"]))); x["grade"] = dict(look=x["post"]["look"], bloom=bloom, grain=0 if S["quality"] in ("draft",) else 1, sharp=S["quality"] in ("draft", "preview", "low"))
+            x["h"] = h(RENDER_REV, _src_rev(), x["spec"], s.vis, board); x["dir"] = s.dir/"shots"/x["h"]; n = x["spec"]["n"]; x["frames"] = sorted({min(n-1, int(n*(.45 if board == 1 else .04+.92*i/(board-1)))) for i in range(board)}) if board else list(range(math.ceil(n/S["step"]))); x["grade"] = dict(look=x["post"]["look"], bloom=bloom, grain=0 if S["quality"] in ("draft",) else 1, sharp=S["quality"] in ("draft", "preview", "low"))
             x["seg"] = s.dir/"segments"/(h(x["h"], x["post"], x["grade"], S["crf"], S["res"], 5)+".mp4"); x["ext"] = ".jpg" if S["fmt"] == "JPEG" else ".png"
     def have(s, x): return {i for i in x["frames"] if (x["dir"]/("f%05d%s" % (i, x["ext"]))).exists()}
 
@@ -170,12 +170,12 @@ class Engine:
     def sheet(s):
         """storyboard: one frame per shot"""
         from PIL import Image, ImageDraw
-        W = 480; H = round(W*s.S["res"][1]/s.S["res"][0]); n = len(s.shots); c = 1 if n == 1 else 2 if n < 5 else 3 if n < 13 else 4; pg = 12 if c == 4 and n > 40 else n; outs = []; f = titles._font(15)
-        for p in range(0, n, 40):
-            G = s.shots[p:p+40]; r = math.ceil(len(G)/c); im = Image.new("RGB", (c*W, r*(H+24)), (16, 16, 18)); d = ImageDraw.Draw(im)
-            for i, x in enumerate(G):
-                a = Image.open(x["dir"]/("f%05d%s" % (x["frames"][0], x["ext"]))).convert("RGB").resize((W, H), Image.LANCZOS); X, Y = i % c*W, i//c*(H+24); im.paste(a, (X, Y)); d.text((X+6, Y+H+3), f"{int(x['id'])}  {x['spec']['cam']['kind']} {' '.join(x['spec']['cam']['on'])}  {x['spec']['dur']:.1f}s  line {x['line']}", font=f, fill=(220, 220, 215))
-            o = s.out if n <= 40 else s.out.with_stem(f"{s.out.stem}-{p//40+1}"); o.parent.mkdir(parents=True, exist_ok=True); im.save(o, quality=90); outs.append(o)
+        W = 480; H = round(W*s.S["res"][1]/s.S["res"][0]); F = [(x, f) for x in s.shots for f in x["frames"]]; k = int(s.board); n = len(F); c = min(6, k) if k > 1 else 1 if n == 1 else 2 if n < 5 else 3 if n < 13 else 4; outs = []; ft = titles._font(15); lot = 40//c*c
+        for p in range(0, n, lot):
+            G = F[p:p+lot]; r = math.ceil(len(G)/c); im = Image.new("RGB", (c*W, r*(H+24)), (16, 16, 18)); d = ImageDraw.Draw(im)
+            for i, (x, fr) in enumerate(G):
+                a = Image.open(x["dir"]/("f%05d%s" % (fr, x["ext"]))).convert("RGB").resize((W, H), Image.LANCZOS); X, Y = i % c*W, i//c*(H+24); im.paste(a, (X, Y)); d.text((X+6, Y+H+3), f"{int(x['id'])}  {x['spec']['cam']['kind']} {' '.join(x['spec']['cam']['on'])}  {x['spec']['dur']:.1f}s  line {x['line']}", font=ft, fill=(220, 220, 215))
+            o = s.out if n <= lot else s.out.with_stem(f"{s.out.stem}-{p//lot+1}"); o.parent.mkdir(parents=True, exist_ok=True); im.save(o, quality=90); outs.append(o)
         return outs
     def clean(s):
         """drop work files of earlier versions of this film"""

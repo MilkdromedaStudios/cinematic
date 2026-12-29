@@ -292,7 +292,8 @@ class Planner:
             q = dict(k="arms", name="reach", t0=t, to=s.tgt(r[0]), side=kw.get("hand", {"use": "both", "work": "both"}.get(v, "r"))); 
             if d: q["t1"] = t+d
             if v in ("grab",): q["curl"] = .8
-            s.act(n, **q); r[0] in S["props"] and n not in c["looked"] and s.look(n, r[0], t, auto=True); s.done(x, t+(d or .6))
+            if kw.get("held") in ("yes", "1", "true"): q["t0"] = t-3      # already touching when the shot begins, so cuts match
+            s.act(n, **q); r[0] in S["props"] and n not in c["looked"] and s.look(n, r[0], q["t0"], auto=True); s.done(x, t+(d or .6))
         elif v in ("take", "pick", "hold", "catch"):
             r or s.err(f"{v} what?"); p = s.prop(r[-1] if v == "pick" else r[0]); pn = r[-1] if v == "pick" else r[0]; sd = kw.get("hand", "r"); T = d or .6; now = v == "hold" or p.get("hold")
             if not now: s.act(n, k="arms", name="reach", to=pn, t0=t, t1=t+T, side=sd, curl=.4, out=.35); n in c["looked"] or s.look(n, pn, t, auto=True)

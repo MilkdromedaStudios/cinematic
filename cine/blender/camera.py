@@ -92,7 +92,18 @@ class Camera:
             eye, tg, l, foc = s._raw(t, off, lift); eye, k = s._inside(eye, tg); c = min(s._clear(eye, foc+V((0, 0, -.02))), s._clear(eye, s._raw(s.dur*.9, off, lift)[3])); sc = c*(.55+.45*k)-abs(off)*.0022-lift*.06
             if sc > best[0]: best = (sc, off, lift, c)
             if c >= 1 and k > .8: break
-        s.off, s.lift = best[1], best[2]; s.k_in = best[3] if len(best) > 3 and best[3] < 1 else 1.0; return True
+        s.off, s.lift = best[1], best[2]; s.k_in = best[3] if len(best) > 3 and best[3] < 1 else 1.0; s._calm(); return True
+    def _calm(s):
+        """shorten a camera move that would pass behind or through something between it and the subject"""
+        if not any(s.move) or s.k_in < 1: return
+        A = s.amt; best = (-1, A)
+        for q in (1, .6, .3, 0):
+            s.amt = A*q; free = 1.0
+            for x in (0, .25, .5, .75, 1):
+                eye, tg, _, foc, _ = s.at(x*s.dur); w = (eye-tg).cross(V((0, 0, 1))).normalized()*(eye-tg).length*.11; free = min(free, *(s._clear(eye+w*k, foc) for k in (0, -1, 1)))
+            if free > best[0]+.02: best = (free, s.amt)
+            if free >= 1: break
+        s.amt = best[1]
     def at(s, t):
         x = min(1, max(0, t/s.dur)); e = mix(x, ss(0, 1, x), .7); eye, tg, lens, foc = s._raw(t, s.off, s.lift); d = eye-tg; roll = 0; M = s.move; A = s.amt
         if "push" in M: d *= mix(1.0+.10*A, 1.0-.14*A, e)

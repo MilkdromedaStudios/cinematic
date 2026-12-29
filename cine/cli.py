@@ -26,11 +26,12 @@ def _res(s):
 
 def _opts(p, board=False):
     p.add_argument("-o", "--out", help="output file"); p.add_argument("-q", "--quality", choices=[*PRESETS, "auto"], help="preset (default: the film's own, else chosen for this computer)"); p.add_argument("--res", help="WxH"); p.add_argument("--fps", type=float); p.add_argument("--samples", type=int); p.add_argument("--engine", choices=["auto", "cycles", "eevee"], default="auto"); p.add_argument("--device", choices=["auto", "gpu", "cpu", "optix", "cuda", "hip", "metal", "oneapi"], default="auto"); p.add_argument("--workers", type=int, help="parallel render processes"); p.add_argument("--threads", type=int, help="CPU threads per process"); p.add_argument("--shots", help="only these, e.g. 1-4,9"); p.add_argument("--fresh", action="store_true", help="ignore earlier work")
+    if board: p.add_argument("--frames", type=int, default=1, choices=range(1, 13), metavar="N", help="pictures per shot; 3 shows start, middle and end")
     if not board: p.add_argument("--step", type=int, help="render every n-th frame"); p.add_argument("--encoder", default="auto", help="auto, cpu, h264_nvenc, h264_qsv, h264_amf, h264_vaapi, h264_videotoolbox"); p.add_argument("--keep", action="store_true", help="keep rendered frames"); p.add_argument("--silent", action="store_true", help="no sound")
 
 def _make(a, text, src, base, quality=None, board=False):
     from .engine import make
-    q = a.quality or quality; q = None if q == "auto" else q; r, _ = make(text, src, base, a.out, None, q, a.engine, a.device, _res(a.res), a.fps, a.samples, a.workers, a.threads, getattr(a, "step", None), _shots(a.shots), board, getattr(a, "encoder", "auto"), getattr(a, "keep", False), not getattr(a, "silent", False), a.fresh); return r
+    q = a.quality or quality; q = None if q == "auto" else q; r, _ = make(text, src, base, a.out, None, q, a.engine, a.device, _res(a.res), a.fps, a.samples, a.workers, a.threads, getattr(a, "step", None), _shots(a.shots), a.frames if board else False, getattr(a, "encoder", "auto"), getattr(a, "keep", False), not getattr(a, "silent", False), a.fresh); return r
 
 def doctor():
     from . import ff, hw
