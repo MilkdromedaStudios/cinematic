@@ -36,6 +36,7 @@ class Planning(unittest.TestCase):
     def test_parallel_and_blocking(self):
         a = P("shot ms a\na walk 2,-1\nb nod").shots[0]["spec"]["actors"]; b = P("shot ms a\na walk 2,-1 !\nb nod").shots[0]["spec"]["actors"]; self.assertEqual(a["b"]["acts"][0]["t0"], .25); self.assertGreater(b["b"]["acts"][0]["t0"], 1)
     def test_face_someone_placed_later(self): s = plan.plan("cast a = girl\ncast b = boy\nscene kitchen\nset a 0,0 face=b\nset b 1,0\nshot two a b\nwait 1", tts=False).shots; self.assertAlmostEqual(s[0]["spec"]["actors"]["a"]["start"]["yaw"], 90)
+    def test_a_held_touch_starts_before_the_shot(self): s = P("prop q mug at=table\nshot ms a\na reach q held=yes").shots[0]["spec"]["actors"]["a"]["acts"]; self.assertLess(next(x for x in s if x.get("name") == "reach")["t0"], 0)
     def test_every_verb(self):
         args = dict(walk="1,1", give="q to b", put="q table", throw="q 1,1", highfive="b", fistbump="b", handshake="b", hug="b", push="b", shove="b", face="b", turn="left", reach="b", touch="b", grab="q", use="q", take="q", pick="up q", hold="q", catch="q", place="q table", drop="q", feel="sad", run="1,1", sprint="1,1", sneak="1,1", march="1,1", jog="1,1", stroll="1,1")
         for v in sorted(plan.ALLV): P(f"prop q mug at=table\nshot ms a\na {v} {args.get(v, '')}")

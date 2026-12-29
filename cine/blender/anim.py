@@ -337,7 +337,7 @@ class Actor:
         for sd in "lr":
             n = "eye_"+sd
             if n not in s.rest: continue
-            HR, _ = T["head"]; q = HR.transposed()@(rz(wrap(ey-yaw))@rx(ep)@V((0, -1, 0))); sy, sp_ = s._saccade(t); ay = max(-R(30), min(R(30), yaw_of(q)))+sy; ap = max(-R(20), min(R(22), -math.asin(max(-1, min(1, q.z)))))+sp_; put(n, HR@rz(ay)@rx(ap), att("head", n)); s.eyes = dict(y=math.degrees(ay), p=math.degrees(ap))
+            HR, _ = T["head"]; q = HR.transposed()@(rz(wrap(ey-yaw))@rx(ep)@V((0, -1, 0))); sy, sp_ = s._saccade(t); ay = max(-R(26), min(R(26), yaw_of(q)))+sy; ap = max(-R(20), min(R(22), -math.asin(max(-1, min(1, q.z)))))+sp_; put(n, HR@rz(ay)@rx(ap), att("head", n)); s.eyes = dict(y=math.degrees(ay), p=math.degrees(ap))
         for n in s.order:
             if n in W: continue
             pn = s.par[n]; m = W[pn]@s.rest[pn].inverted()@s.rest[n]; fn = n.split("_")[0]

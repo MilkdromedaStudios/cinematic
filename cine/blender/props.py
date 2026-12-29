@@ -92,6 +92,14 @@ def pencil(p, k): cyl("pc", .0038, .17, (0, 0, .004), mat("pcl", "#d9a114", .4),
 def phone(p, k): box("body", (.072, .008, .148), (0, 0, .074), mat("glass", (.01, .01, .012), .08, coat=1), p, .003); s = box("scr", (.064, .001, .136), (0, -.0046, .074), mat("screen", (.35, .55, .9), .2, emit=1.5), p, 0)
 def cube(p, k): box("cube", [float(x) for x in str(k.get("size", ".3")).split("x")]*(1 if "x" in str(k.get("size", "")) else 3), (0, 0, float(str(k.get("size", ".3")).split("x")[-1])/2), mat("cube"+k.get("color", "grey"), k.get("color", "grey"), float(k.get("rough", .5)), float(k.get("metal", 0))), p)
 def sphere(p, k): r = float(k.get("size", .3))/2; ball("sph", r, (0, 0, r), mat("sph"+k.get("color", "grey"), k.get("color", "grey"), float(k.get("rough", .4)), float(k.get("metal", 0)), emit=float(k.get("glow", 0))), p)
+def timeclock(p, k):
+    """a round wall clock set to a time of your choice: time=11:51 or time=11:51:40"""
+    r = float(k.get("size", .32))/2; v = [float(x) for x in str(k.get("time", "10:10")).split(":")]+[0, 0]; hr, mi, se = v[0], v[1], v[2]; ink = mat("tcink", (.015, .015, .018), .5); red = mat("tcred", (.55, .03, .02), .4)
+    cyl("face", r*.95, .02, (0, 0, 0), mat("tcface", (.86, .85, .80), .5), p, axis="Y", bev=0, seg=64); torus("rim", r*.97, r*.055, (0, -.008, 0), mat("tcrim", (.05, .05, .055), .35, coat=.4), p, (90, 0, 0), 64)
+    def bar(L, w, a, y, m, back=0): e = empty("h", (0, y, 0), p); e.rotation_euler.y = R(a); box("bar", (w, .002, L+back), (0, 0, (L-back)/2), m, e, 0)
+    for i in range(60): a = R(i*6); q = i % 5 == 0; L = r*(.09 if q else .04); e = empty("t", (math.sin(a)*(r*.86-L/2), -.0105, math.cos(a)*(r*.86-L/2)), p); e.rotation_euler.y = a; box("tick", (r*(.022 if q else .009), .001, L), (0, 0, 0), ink, e, 0)
+    for i in range(1, 13): a = R(i*30); text(str(i), r*.20, (math.sin(a)*r*.64, -.011, math.cos(a)*r*.64-r*.065), ink, parent=p)
+    mi += se/60; hr += mi/60; bar(r*.45, r*.055, hr*30, -.013, ink, r*.08); bar(r*.68, r*.04, mi*6, -.016, ink, r*.08); bar(r*.74, r*.013, se*6, -.019, red, r*.16); cyl("hub", r*.045, .014, (0, -.015, 0), red, p, axis="Y", bev=0)
 def lamp(p, k): r = model("desk_lamp_arm_01", parent=p, size=.55); light("SPOT", (0, -.12, .5), float(k.get("power", 30)), "#ffc27a", .05, (0, -.3, 0), p, 110)
 def portal(p, k):
     c = k.get("color", "#8fd0ff"); torus("ring", 1.1, .02, (0, 0, 1.2), mat("pring", c, .5, emit=20), p, (90, 0, 0)); o = cyl("disc", 1.08, .01, (0, 0, 1.2), mat("pdisc", c, .5, emit=2.5, noise=.6, bscale=2), p, axis="Y", bev=0); light("AREA", (0, -.1, 1.2), 200, c, 1.6, (0, -3, 1), p)
