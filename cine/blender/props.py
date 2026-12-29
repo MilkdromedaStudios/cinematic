@@ -44,7 +44,7 @@ def device(p, k):
     for i, (rot, rr) in enumerate((((0, 0, 0), .97), ((90, 0, 0), .90), ((90, 90, 0), .83), ((45, 20, 0), .76))): t = torus("ring", r*rr, r*.055, (0, 0, 0), br if i % 2 == 0 else st, e, rot); t["ring"] = i+1
     for i in range(12): a = i*math.pi/6; cyl("stud", r*.045, r*.16, (r*.97*math.cos(a), r*.97*math.sin(a), 0), st, e, seg=12, bev=0)
     for i in range(3): a = i*2.094+.4; tube("rib", [(r*.95*math.sin(q)*math.cos(a), r*.95*math.sin(q)*math.sin(a), r*.95*math.cos(q)) for q in (0.0, .5, 1.0, 1.5, 2.1, 2.7, 3.14)], r*.03, br, e)
-    if g or k.get("light"): l = light("POINT", (0, 0, 0), 1.2*g, rgb(c), r*.5, parent=e, name="devlight"); l["glowlight"] = 1.2
+    l = light("POINT", (0, 0, 0), 1.2*g, rgb(c), r*.5, parent=e, name="devlight"); l["glowlight"] = 1.2
 def meteor(p, k):
     s = float(k.get("size", .5)); rng = random.Random(2); from mathutils import noise; m = mat("scorched", (.03, .026, .024), .75, bump=1, bscale=18, noise=.4); o = ball("rock", s/2, (0, 0, s*.33), m, p, 40)
     for v in o.data.vertices: v.co *= 1+.32*noise.noise(v.co*5/s)+.10*noise.noise(v.co*14/s)

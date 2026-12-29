@@ -46,7 +46,7 @@ class Camera:
                 if d.length > .15: q = d.normalized().cross(V((0, 0, 1))); ln = -q if q.y > 0 else q
                 ln = (ln+V((0, -.35, 0))).normalized()
             H = max([s.w.height(n) for n in N if n] or [1.6]); horiz = ln.cross(V((0, 0, 1))); wid = max(abs((p-mid).dot(horiz)) for p in P)*2; dep = max(abs((p-mid).dot(ln)) for p in P)
-            fh = max({"two": .95*H/1.5, "group": 1.5, "wide": 2.7, "xwide": 6.5}.get(k, 1.3), (wid+.75*H/1.5)/s.asp)*float(g("size", 1)); a = R(float(g("angle", 0))+off+(0 if k == "two" else 14 if side != "left" else -14)); ln = rz(a)@ln; D = fh/2/f+dep*.6
+            fh = max({"two": .95*H/1.5, "group": 1.5, "wide": 2.7, "xwide": 6.5}.get(k, 1.3), (wid+(.75 if k == "two" else 1.15)*H/1.5)/s.asp)*float(g("size", 1)); a = R(float(g("angle", 0))+off+(0 if k == "two" else 14 if side != "left" else -14)); ln = rz(a)@ln; D = fh/2/f+dep*(.6 if len(N) < 4 else .85)
             top = hi.z+.16*H/1.5; tg = V((mid.x, mid.y, top-fh*(.40 if k == "two" else .46))); 
             if k in ("wide", "xwide", "group"): tg.z = max(tg.z, fh*.36 if s.inside else fh*.40)
             h = float(g("height") or (0 if k == "two" else .15)); eye = tg+ln*D; eye.z = (mid.z if k == "two" else max(1.25, mid.z))+h+lift; return eye, tg, s.lens, mid

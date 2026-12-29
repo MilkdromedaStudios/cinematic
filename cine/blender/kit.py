@@ -12,7 +12,7 @@ DETAIL = 1.0        # scatter density / LOD choice
 
 NAMED = dict(black="#0b0b0d", white="#e6e4de", grey="#6b6c70", gray="#6b6c70", red="#9c1c1c", crimson="#7a1020", orange="#c65a17", yellow="#d6a51e", mustard="#b5851b", gold="#b08a2e",
              green="#2e6b38", forest="#1f4229", olive="#59602f", mint="#8cc7a8", teal="#1b6d73", cyan="#2f9fb5", blue="#24509e", navy="#16233f", sky="#7fb0d8", purple="#573080", lavender="#a393c7",
-             pink="#d47f9e", brown="#5b3a22", tan="#b08d63", cream="#e4d8bb", beige="#c9b796", maroon="#561a22", denim="#34507a", charcoal="#26282c", brass="#b58a3a", copper="#a8603a", silver="#b9bcc2",
+             lilac="#b79fd0", violet="#6a3fa0", magenta="#a82a78", turquoise="#3aa79d", coral="#d8684f", peach="#e0a584", lime="#8fb03a", khaki="#a39264", indigo="#2f2f7a", pink="#d47f9e", brown="#5b3a22", tan="#b08d63", cream="#e4d8bb", beige="#c9b796", maroon="#561a22", denim="#34507a", charcoal="#26282c", brass="#b58a3a", copper="#a8603a", silver="#b9bcc2",
              blonde="#b48a4c", auburn="#5a2413", ginger="#8a3a14", darkbrown="#1f1209", lightbrown="#6a4526")
 
 def rgb(c):

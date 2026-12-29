@@ -130,7 +130,7 @@ class Engine:
             elif k == "chunk": todo.pop(e["id"], None)
             elif k == "fallback": cpu = True; s.log.say(f"  ! GPU rendering failed ({e['why']}); continuing on the processor"); goal = 1
             elif k == "error" and not e["gpu"]:
-                crashes[e["shot"]] += 1
+                w.told = True; crashes[e["shot"]] += 1
                 if crashes[e["shot"]] >= 2: s.fail(e["shot"], e, todo, claims)
             elif k == "exit":
                 rc = e["rc"]; mine = [l for l in claims.glob("*.lock") if _read(l) == str(w.pid) and l.stem in todo]; bad = rc not in (0, 75)
@@ -138,7 +138,7 @@ class Engine:
                     c = todo[mine[0].stem]; crashes[c["shot"]] += 1; oom = rc in (-9, 137, 0xC0000017, 3221225495); s.log.say(f"  ! a render process stopped (code {rc}"+(", out of memory" if oom else "")+"); retrying")
                     if oom and goal > 1: goal -= 1
                     if crashes[c["shot"]] >= 3: s.fail(c["shot"], dict(msg=f"Blender stopped with code {rc}", tb="\n".join(w.tail)), todo, claims)
-                crash_total += bad
+                crash_total += bad and not getattr(w, 'told', False)      # an error it explained is not a crash
                 if crash_total > 12+len(by)//10: raise RenderError("Blender keeps stopping:\n"+"\n".join(w.tail))
                 for l in mine: _rm(l)
                 s.workers.remove(w)

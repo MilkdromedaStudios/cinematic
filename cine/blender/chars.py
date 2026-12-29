@@ -7,7 +7,7 @@ from mathutils import Vector, Matrix
 import kit
 from kit import mat, tex_mat, rgb, R
 from cine.config import ASSETS, CACHE
-REV = 9
+REV = 13
 MH = ASSETS/"mh"
 HAIR = dict(short="short02", crew="short01", side="short04", neat="short03", messy="cortu_short_messy_hair", afro="afro01", bob="bob01", bangs="toigo_blunt_bob_with_bangs", long="long01", straight="culturalibre_hair_01",
             ponytail="ponytail01", bun="rehmanpolanski_hair_bun_brown", braid="braid01", braids="elvs_double_mh_braid", french="elvs_french_braid_variation", shag="culturalibre_hair_05", curls="cortu_strawberry_cloud_hair", swept="culturalibre_hair_02", bob2="toigo_curled_under_bob")
@@ -126,9 +126,14 @@ def hair_mat(clo, color):
     return m
 
 def glass_mat(clo, col):
+    if "toigo_round" in str(clo):      # its lenses are tinted at the top: plain frame colour, and clear glass wherever the UV map holds a lens
+        m = mat("frames", col or "#3b2413", .25, coat=.5); t = m.node_tree; b = kit.bsdf(m); uv = t.nodes.new("ShaderNodeUVMap"); q = t.nodes.new("ShaderNodeSeparateXYZ"); r = t.nodes.new("ShaderNodeMapRange")
+        r.inputs[1].default_value = .675; r.inputs[2].default_value = .685; r.inputs[3].default_value = 1; r.inputs[4].default_value = .04; t.links.new(uv.outputs[0], q.inputs[0]); t.links.new(q.outputs[1], r.inputs[0]); t.links.new(r.outputs[0], b.inputs["Alpha"]); return m
     d = mhmat(clo).get("diff")
     if not d or col: return mat("frames", col or "#15120f", .25, coat=.5)
-    return tex_mat("frames", d, rv=.2, alpha=True, coat=.5, limit=512)
+    m = tex_mat("frames", d, rv=.2, alpha=True, coat=.5, limit=512); t = m.node_tree      # solid frame, almost clear lenses
+    for l in [l for l in t.links if l.to_socket.name == "Alpha"]: r = t.nodes.new("ShaderNodeMapRange"); r.inputs[1].default_value = .90; r.inputs[2].default_value = .99; r.inputs[3].default_value = .05; q, w = l.from_socket, l.to_socket; t.links.new(q, r.inputs[0]); t.links.new(r.outputs[0], w)
+    return m
 
 def eye_mats(color):
     f = MH/"eyes"/"materials"/f"{color}_eye.png"
@@ -137,6 +142,19 @@ def eye_mats(color):
 
 def key(rec): return hashlib.sha1(json.dumps([REV, rec, kit.TEX], sort_keys=True).encode()).hexdigest()[:16]
 def path(rec): return os.fspath(CACHE/"chars"/f"{key(rec)}.blend")
+
+def outside(v, under, gap=.004):
+    """push the lower part of a top clear of the trousers underneath"""
+    from mathutils.bvhtree import BVHTree
+    me = under.data; me.update(); P = [p.co.copy() for p in me.vertices]; t = BVHTree.FromPolygons(P, [tuple(p.vertices) for p in me.polygons]); top = max(p.z for p in P); v = v.copy(); c = np.array([(p.x, p.y) for p in P if p.z > top-.12]).mean(0)
+    for i in np.nonzero(v[:, 2] < top+.01)[0]:
+        q = Vector(v[i]); d = Vector((q.x-c[0], q.y-c[1], 0))
+        if d.length < .03 or abs(d.x) > .30: continue
+        d.normalize(); hit = t.ray_cast(q+d*.25, -d, .5)      # outermost layer of the trousers along the ray from the hip axis
+        if hit[0] is not None:
+            r = (hit[0]-Vector((c[0], c[1], q.z))).dot(d)+gap; a = (q-Vector((c[0], c[1], q.z))).dot(d)
+            if a < r and r-a < .05: v[i, :2] += np.array((d.x, d.y))*(r-a)
+    return v
 
 def build(rec):
     """rec: gender(0 f..1 m), age, height, weight, muscle, race, skin, hair, haircolor, eyes, brows, outfit|top+bottom, colours, shoes, glasses"""
@@ -169,7 +187,8 @@ def build(rec):
         add("clothes", PANTS.get(g("bottom", "slacks"), g("bottom", "slacks")), "Clothes", lambda c: cloth_mat(c, g("bottomcolor", "denim")), "cloth")
         add("clothes", TOPS.get(g("top", "tshirt"), g("top", "tshirt")), "Clothes", lambda c: cloth_mat(c, g("topcolor", "blue"), g("pattern"), g("patterncolor")), "cloth")
         o = parts[-1]; nv = len(o.data.vertices); v = np.empty(nv*3); o.data.vertices.foreach_get("co", v); v = v.reshape(-1, 3); nn = np.empty(nv*3); o.data.vertices.foreach_get("normal", nn); nn = nn.reshape(-1, 3)
-        tall = np.ptp(v[:, 2]); z0 = v[:, 2].min(); w = np.clip((z0+.45*tall-v[:, 2])/(.45*tall), 0, 1); arm = np.abs(v[:, 0]) > np.abs(v[w > .5][:, 0]).max()+.02; w[arm] = 0; v += nn*(.0015+.011*np.minimum(1, w*2.2))[:, None]; v[:, 2] -= .13*tall*np.clip(w*1.5-.5, 0, 1); o.data.vertices.foreach_set("co", v.ravel())
+        tall = np.ptp(v[:, 2]); z0 = v[:, 2].min(); w = np.clip((z0+.45*tall-v[:, 2])/(.45*tall), 0, 1); arm = np.abs(v[:, 0]) > np.abs(v[w > .5][:, 0]).max()+.02; w[arm] = 0; v += nn*(.0015+.011*np.minimum(1, w*2.2))[:, None]; v[:, 2] -= .13*tall*np.clip(w*1.5-.5, 0, 1); v = outside(v, parts[-2]); o.data.vertices.foreach_set("co", v.ravel()); body = ~(np.abs(v[:, 0]) > .30); hem = np.sort(v[body, 2])[max(1, int(body.sum()*.02))]
+        bm = bmesh.new(); bm.from_mesh(parts[-2].data); bmesh.ops.delete(bm, geom=[q for q in bm.verts if q.co.z > hem+.045], context="VERTS"); bm.to_mesh(parts[-2].data); bm.free()      # hidden waistband and pockets
     shoes = add("clothes", SHOES.get(g("shoes", "sneakers"), g("shoes", "sneakers")), "Clothes", lambda c: cloth_mat(c, g("shoecolor")), "shoes")
     if g("glasses"): add("clothes", GLASSES.get(g("glasses"), g("glasses")), "Clothes", lambda c: glass_mat(c, g("glassescolor")), "glasses")
     if g("hat"): add("clothes", {"fedora": "fedora01"}.get(g("hat"), g("hat")), "Clothes", lambda c: cloth_mat(c, g("hatcolor")), "hair")

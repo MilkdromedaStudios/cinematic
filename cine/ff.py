@@ -43,7 +43,7 @@ def look(spec, w, h, fps, n, grade):
     d = n/fps; f = [f"scale={w}:{h}:flags=lanczos"]
     if grade.get("sharp"): f.append("unsharp=5:5:0.35")
     look = grade.get("look", "")
-    f += {"warm": ["colorbalance=rm=.05:bm=-.05:rh=.03:bh=-.03"], "cool": ["colorbalance=rm=-.05:bm=.05:bs=.04"], "memory": ["eq=saturation=.72:gamma=1.06", "colorbalance=rm=.06:gm=.02:bm=-.05"],
+    f += {"warm": ["colorbalance=rm=.05:bm=-.05:rh=.03:bh=-.03"], "cool": ["colorbalance=rm=-.05:bm=.05:bs=.04"], "memory": ["eq=saturation=.80:gamma=1.06", "colorbalance=rm=.015:gm=.005:bm=-.01"],
           "bleak": ["eq=saturation=.5:contrast=1.06:gamma=.94", "colorbalance=bm=.04"], "dream": ["eq=saturation=1.15:gamma=1.08"], "noir": ["hue=s=0", "eq=contrast=1.2"]}.get(look, [])
     if grade.get("grain", 1): f.append("noise=alls=4:allf=t")
     f.append("vignette=PI/14")

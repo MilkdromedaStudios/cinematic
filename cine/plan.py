@@ -13,6 +13,10 @@ def names(var, f="anim.py"):
         if isinstance(n, ast.Assign) and any(getattr(x, "id", "") == var for x in n.targets): out |= {k.value for k in n.value.keys} if isinstance(n.value, ast.Dict) else {k.arg for k in n.value.keywords}
         if isinstance(n, ast.Expr) and isinstance(n.value, ast.Call) and getattr(getattr(n.value.func, "value", None), "id", "") == var: out |= {k.arg for k in n.value.keywords}
     return out
+def check_colours(s, kw):
+    """every colour is checked while planning, so a typo never shows up halfway through a render"""
+    for k, v in kw.items():
+        if (k.endswith("color") or k == "ink") and isinstance(v, str) and not re.fullmatch(r"#?[0-9a-fA-F]{6}", v) and v.lower() not in names("NAMED", "kit.py"): s.err(f"unknown colour '{v}' for {k} (#rrggbb, or {', '.join(sorted(names('NAMED', 'kit.py')))})")
 POSES = {"sit": .9, "slouch": .9, "floor": 1.3, "hugknees": 1.3, "kneel": .8, "kneel2": 1.0, "crouch": .7, "lean": .6, "leanback": .8, "lie": 1.8, "sleep": 1.8, "fallen": .65, "situp": 1.0, "bend": .7, "stand": .9, "ride": .6}
 WALK = {"walk": 1.0, "stroll": .75, "run": 1.0, "sprint": 1.0, "sneak": 1.0, "march": 1.0, "jog": 1.0}; SPEED = dict(walk=.80, stroll=.55, slow=.55, run=2.0, jog=1.6, sprint=2.9, sneak=.42, march=.9)
 HITS = {"nod": 1.0, "shake": 1.1, "laugh": 1.7, "sob": 2.2, "jump": .9, "tilt": 1.3, "sigh": 1.5, "flinch": .9, "stumble": 1.0, "shove": .9}
@@ -68,7 +72,7 @@ class Planner:
         for k, V in dict(hair="HAIR", outfit="SUITS", top="TOPS", bottom="PANTS", shoes="SHOES", glasses="GLASSES", race="RACE").items():
             ok = names(V, "chars.py") | ({"none", "bald"} if k == "hair" else {"fedora01"} if k == "hat" else set())
             if k in kw and kw[k] not in ok and "_" not in kw[k]: s.err(f"unknown {k} '{kw[k]}' (one of {', '.join(sorted(ok))})")
-        s.cast[a[0]] = dict(rec=r, voice=v, kw=kw, kind=a[1])
+        check_colours(s, kw); s.cast[a[0]] = dict(rec=r, voice=v, kw=kw, kind=a[1])
     def _voice_req(s, x):
         n = x["args"][0]; c = s.cast.get(n); s.line = x
         if c is None: s.err(f"'{n}' speaks but is not in the cast")
@@ -166,7 +170,7 @@ class Planner:
         n, kind = a[0], a[1] if len(a) > 1 else a[0]; ref = kind.startswith("file:")
         if ref: f = os.path.join(s.base, kind[5:]); os.path.isfile(f) or s.err(f"model file not found: {f}"); kind = "file:"+os.path.abspath(f)
         else: known_prop(kind) or s.err(f"unknown prop kind '{kind}'. Built in: {', '.join(sorted(prop_names()))}; or ph:<Poly Haven id>, file:<model.glb>")
-        p = dict(kind=kind, pos=[0, 0, 0], yaw=s.num(kw.pop("yaw", 0)), tilt=s.num(kw.pop("tilt", 0)), roll=s.num(kw.pop("roll", 0)), scale=s.num(kw.pop("scale", 1)), hold=None, side="r")
+        check_colours(s, kw); p = dict(kind=kind, pos=[0, 0, 0], yaw=s.num(kw.pop("yaw", 0)), tilt=s.num(kw.pop("tilt", 0)), roll=s.num(kw.pop("roll", 0)), scale=s.num(kw.pop("scale", 1)), hold=None, side="r")
         if "at" in kw: p["pos"] = s.pos(kw.pop("at"))
         if "z" in kw: p["pos"][2] = s.num(kw.pop("z"))
         if "hold" in kw: h = kw.pop("hold"); s.actor(h); p.update(hold=h, side=kw.pop("side", "r")); S["actors"][h]["arms"] = "hold" if p["side"] == "both" else "hold1"
@@ -187,7 +191,7 @@ class Planner:
             else: continue
             P.append(p); y = s.facing(kw["face"], [*p, 0])+r.uniform(-15, 15) if "face" in kw else r.choice([r.uniform(-180, 180), 0, 180, 90, -90]); S["extras"].append(dict(c=r.choice(C), pos=[*p, s.z(*p)], yaw=y, pose=kw.get("pose", "stand"), arms=r.choice([None, None, "crossed", "clasp", "hips", "talk", "pockets", "hold1"]) if not kw.get("arms") else kw["arms"], mood=r.choice(["neutral", "smile", "happy"])))
     def op_light(s, x):
-        ok = {"key", "fill", "rim", "side", "color", "rimcolor", "level", "exposure", "dim", "lights"}; bad = set(x["kw"])-ok; bad and s.err(f"unknown light option '{sorted(bad)[0]}' (use {', '.join(sorted(ok))})"); (s.cur["light"] if s.cur else s.need()["light"]).update(x["kw"]); 
+        ok = {"key", "fill", "rim", "side", "color", "rimcolor", "level", "exposure", "dim", "lights"}; bad = set(x["kw"])-ok; bad and s.err(f"unknown light option '{sorted(bad)[0]}' (use {', '.join(sorted(ok))})"); check_colours(s, x["kw"]); (s.cur["light"] if s.cur else s.need()["light"]).update(x["kw"]); 
         if s.cur: s.scene["light"].update(x["kw"])
 
     # ------------------------------------------------ shots
@@ -224,7 +228,7 @@ class Planner:
         c = s.c(); n, txt = x["args"]; S = s.scene; tags = x["tags"]; vo = any(t in tags for t in ("vo", "v.o.", "o.s.", "os", "off")); vo or s.actor(n) and n in c["start"]["actors"] or vo or s.err(f"{n} is not on set in this shot (use `set {n} ...` before the shot, or tag the line (vo))")
         r = voice.synth(**x["req"]) if s.tts else voice.estimate(txt, x["req"]["speed"], x["req"]["tags"]); t = s.when(x); gap = float(x["kw"].get("gap", .18 if c["say"] else .1)); 
         if x["at"] is None: t = t-.35 if "overlap" in tags else t+gap
-        t = max(0, t); emo = next((g for g in tags if g in names("MOODS")), None); c["say"] += 1; c["audio"].append(dict(k="say", t=round(t, 3), req=x["req"], vo=vo, who=n, dur=r["dur"])); c["subs"].append((t, t+r["dur"], n, txt))
+        t = max(0, t); bad = [g for g in tags if g not in names("MOODS") and g not in TAGS]; bad and s.err(f"unknown tag '{bad[0]}' (moods, or {', '.join(sorted(TAGS))})"); emo = next((g for g in tags if g in names("MOODS")), None); c["say"] += 1; c["audio"].append(dict(k="say", t=round(t, 3), req=x["req"], vo=vo, who=n, dur=r["dur"])); c["subs"].append((t, t+r["dur"], n, txt))
         if not vo:
             s.act(n, k="say", t0=round(t, 3), dur=round(r["dur"], 3), vis=r["vis"], env=[round(float(e), 3) for e in r["env"]], emo=emo or S["actors"][n]["mood"])
             if emo: s.act(n, k="mood", name=emo, t0=max(0, t-.2)); S["actors"][n]["mood"] = emo
@@ -381,6 +385,7 @@ class Planner:
         s.shots.append(dict(id=f"{idx:04d}", scene=S["id"], slug=S["slug"], spec=spec, post=post, audio=c["audio"], subs=c["subs"], amb=S["amb"], verb=S["verb"], env=S["env"], line=c["line"], src=c["src"]))
         for A_ in S["actors"].values(): A_["pos"] = [round(v, 4) for v in A_["pos"]]
 
+TAGS = {"vo", "v.o.", "o.s.", "os", "off", "overlap", "phone", "radio", "megaphone", *voice.FAST, *voice.GAIN}
 FXK = {"sparks", "smoke", "steam", "dust", "fog", "motes", "fireflies", "rain", "snow", "confetti", "fire", "embers", "eruption", "foam", "explosion", "impact", "meteor", "glow", "lightning", "flicker", "shake", "magic", "godrays", "flash", "white", "whiteout", "black"}
 VERBS = {"face", "turn", "look", "glance", "rise", "fall", "relax", "reach", "touch", "grab", "use", "take", "pick", "hold", "catch", "give", "put", "place", "drop", "throw", "push", "shove", "highfive", "fistbump", "handshake", "hug", "exit", "leave", "feel"}
 ALLV = VERBS | set(WALK) | set(POSES) | set(HITS) | names("ARMS")-{"hang"} | names("MOODS")
