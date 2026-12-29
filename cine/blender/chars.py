@@ -7,7 +7,7 @@ from mathutils import Vector, Matrix
 import kit
 from kit import mat, tex_mat, rgb, R
 from cine.config import ASSETS, CACHE
-REV = 13
+REV = 14
 MH = ASSETS/"mh"
 HAIR = dict(short="short02", crew="short01", side="short04", neat="short03", messy="cortu_short_messy_hair", afro="afro01", bob="bob01", bangs="toigo_blunt_bob_with_bangs", long="long01", straight="culturalibre_hair_01",
             ponytail="ponytail01", bun="rehmanpolanski_hair_bun_brown", braid="braid01", braids="elvs_double_mh_braid", french="elvs_french_braid_variation", shag="culturalibre_hair_05", curls="cortu_strawberry_cloud_hair", swept="culturalibre_hair_02", bob2="toigo_curled_under_bob")
@@ -143,7 +143,7 @@ def eye_mats(color):
 def key(rec): return hashlib.sha1(json.dumps([REV, rec, kit.TEX], sort_keys=True).encode()).hexdigest()[:16]
 def path(rec): return os.fspath(CACHE/"chars"/f"{key(rec)}.blend")
 
-def outside(v, under, gap=.004):
+def outside(v, under, gap=.007):
     """push the lower part of a top clear of the trousers underneath"""
     from mathutils.bvhtree import BVHTree
     me = under.data; me.update(); P = [p.co.copy() for p in me.vertices]; t = BVHTree.FromPolygons(P, [tuple(p.vertices) for p in me.polygons]); top = max(p.z for p in P); v = v.copy(); c = np.array([(p.x, p.y) for p in P if p.z > top-.12]).mean(0)
@@ -188,7 +188,7 @@ def build(rec):
         add("clothes", TOPS.get(g("top", "tshirt"), g("top", "tshirt")), "Clothes", lambda c: cloth_mat(c, g("topcolor", "blue"), g("pattern"), g("patterncolor")), "cloth")
         o = parts[-1]; nv = len(o.data.vertices); v = np.empty(nv*3); o.data.vertices.foreach_get("co", v); v = v.reshape(-1, 3); nn = np.empty(nv*3); o.data.vertices.foreach_get("normal", nn); nn = nn.reshape(-1, 3)
         tall = np.ptp(v[:, 2]); z0 = v[:, 2].min(); w = np.clip((z0+.45*tall-v[:, 2])/(.45*tall), 0, 1); arm = np.abs(v[:, 0]) > np.abs(v[w > .5][:, 0]).max()+.02; w[arm] = 0; v += nn*(.0015+.011*np.minimum(1, w*2.2))[:, None]; v[:, 2] -= .13*tall*np.clip(w*1.5-.5, 0, 1); v = outside(v, parts[-2]); o.data.vertices.foreach_set("co", v.ravel()); body = ~(np.abs(v[:, 0]) > .30); hem = np.sort(v[body, 2])[max(1, int(body.sum()*.02))]
-        bm = bmesh.new(); bm.from_mesh(parts[-2].data); bmesh.ops.delete(bm, geom=[q for q in bm.verts if q.co.z > hem+.045], context="VERTS"); bm.to_mesh(parts[-2].data); bm.free()      # hidden waistband and pockets
+        bm = bmesh.new(); bm.from_mesh(parts[-2].data); bmesh.ops.delete(bm, geom=[q for q in bm.verts if q.co.z > hem+.02], context="VERTS"); bm.to_mesh(parts[-2].data); bm.free()      # hidden waistband and pockets
     shoes = add("clothes", SHOES.get(g("shoes", "sneakers"), g("shoes", "sneakers")), "Clothes", lambda c: cloth_mat(c, g("shoecolor")), "shoes")
     if g("glasses"): add("clothes", GLASSES.get(g("glasses"), g("glasses")), "Clothes", lambda c: glass_mat(c, g("glassescolor")), "glasses")
     if g("hat"): add("clothes", {"fedora": "fedora01"}.get(g("hat"), g("hat")), "Clothes", lambda c: cloth_mat(c, g("hatcolor")), "hair")

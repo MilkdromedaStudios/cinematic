@@ -125,6 +125,7 @@ A graphics card makes a very large difference. On a processor alone, use `previe
 ## Good to know
 
 - Characters are realistic in build and movement but still look computer-generated, and voices are synthetic.
+- `prop clock timeclock time=11:51 at=0,2,2.3` hangs a wall clock that shows the time you give it.
 - Add `held=yes` to `reach` or `touch` when the hand is already there as the shot begins, so cuts match.
 - `import` gives you a rough cut: people stand, turn and talk with sensible camera angles. Descriptions of action are left as comments for you to stage. Put `# hand-made` in a scene file once you have staged it yourself, and importing the screenplay again will leave that file alone. Try it with `examples/lemonade.fountain`.
 - Set `CINE_HOME` to keep downloads and caches on another drive, and `CINE_BLENDER` to use your own Blender (4.2 or newer).
