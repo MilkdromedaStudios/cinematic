@@ -126,22 +126,35 @@ class FX:
             p, e = fn(t); l.location = p; l.data.energy = max(0, e)
             if blur: l.keyframe_insert("location", frame=f); l.data.keyframe_insert("energy", frame=f)
 
-def simulate(sc, bodies, statics, t0s, dur, fps, cache):
+def simulate(sc, bodies, statics, people, dur, fps, cache):
     """rigid bodies. bodies: [(name, root, release time, velocity)] -> {name: [(loc, quat), ...] per frame at 48 Hz from release}"""
     if os.path.exists(cache): z = np.load(cache); return {k: z[k] for k in z.files}
-    SIM = 48; n = int(dur*SIM)+2; sc2 = sc; bpy.context.view_layer.update()
+    SIM = 48; RUN = 7; n = int(dur*SIM)+RUN; sc2 = sc; bpy.context.view_layer.update()
     old = (sc.frame_start, sc.frame_end, sc.render.fps); sc.render.fps = SIM; bpy.ops.rigidbody.world_add(); rw = sc.rigidbody_world; rw.collection = bpy.data.collections.new("rb"); rw.point_cache.frame_start = 1; rw.point_cache.frame_end = n; rw.substeps_per_frame = 12; act = []; tmp = []
     def body(o, typ, shape): rw.collection.objects.link(o); rb = o.rigid_body; rb.type = typ; rb.collision_shape = shape; rb.friction = .6; rb.restitution = .25; rb.use_margin = True; rb.collision_margin = .001; return rb
     for name, root, tr, vel in bodies:
-        lo, hi = bounds(root); c = (lo+hi)/2; sz = hi-lo; pr = box("proxy", sz, c, mat("proxy"), bev=0); pr.hide_render = True; rb = body(pr, "ACTIVE", "BOX"); rb.mass = max(.05, sz.x*sz.y*sz.z*400); rb.angular_damping = .2; v = V(vel); 
-        pr.location = c-v/SIM*2; pr.rotation_euler = (0, 0, 0); rb.kinematic = True; pr.keyframe_insert("location", frame=1); pr.keyframe_insert("rotation_euler", frame=1); rb.keyframe_insert("kinematic", frame=1); pr.location = c; w = V((vel[1], -vel[0], .4))*.05; pr.rotation_euler = w; pr.keyframe_insert("location", frame=3); pr.keyframe_insert("rotation_euler", frame=3); rb.kinematic = False; rb.keyframe_insert("kinematic", frame=3)
-        for fc in kit_fcurves(pr): [setattr(k, "interpolation", "LINEAR") for k in fc.keyframe_points if "kinematic" not in fc.data_path]
+        lo, hi = bounds(root); c = (lo+hi)/2; sz = hi-lo; pr = box("proxy", sz, c, mat("proxy"), bev=0); pr.hide_render = True; rb = body(pr, "ACTIVE", "BOX"); rb.mass = max(.05, sz.x*sz.y*sz.z*400); rb.angular_damping = .2
+        if vel is None:      # at rest until something hits it
+            pr.location = c; rb.use_deactivation = rb.use_start_deactivated = True; act.append((name, pr, c.copy(), root)); tmp.append(pr); continue
+        v = V(vel)
+        w = V((vel[1], -vel[0], .4))*.05; rb.kinematic = True      # a run-up as a guided body gives it its speed, then it is let go
+        for f in range(1, RUN+1): pr.location = c-v*(RUN-f)/SIM; pr.rotation_euler = w*(f-RUN)/2; pr.keyframe_insert("location", frame=f); pr.keyframe_insert("rotation_euler", frame=f)
+        rb.keyframe_insert("kinematic", frame=1); rb.kinematic = False; rb.keyframe_insert("kinematic", frame=RUN)
+        for fc in kit_fcurves(pr): [setattr(k, "interpolation", "CONSTANT" if "kinematic" in fc.data_path else "LINEAR") for k in fc.keyframe_points]
         act.append((name, pr, c.copy(), root)); tmp.append(pr)
     for o in statics: body(o, "PASSIVE", "MESH")
+    for a, t0 in people or ():      # bodies of the actors, moving as they move in the shot
+        parts = (("pelvis", "neck_01", .125), ("neck_01", "head", .06), ("head", None, .105), ("lowerarm_l", "hand_l", .045), ("lowerarm_r", "hand_r", .045), ("thigh_l", "calf_l", .07), ("thigh_r", "calf_r", .07), ("calf_l", "foot_l", .055), ("calf_r", "foot_r", .055)); k = a.H/1.7; P = []
+        for b0, b1, rad in parts:
+            L = (a.h[b1]-a.h[b0]).length if b1 else .22*k; o = box("person", (rad*2*k, rad*(1.5 if b0 == "pelvis" else 2)*k, L), (0, 0, 0), mat("proxy"), bev=0); o.hide_render = True; o.rotation_mode = "QUATERNION"; rb = body(o, "PASSIVE", "BOX"); rb.kinematic = True; tmp.append(o); P.append((o, b0, b1, L))
+        for f in range(1, n+1, 2):
+            t = t0+(f-RUN)/SIM; pos, yaw, W = a.solve(t); M = Matrix.Translation(pos-V((0, 0, a.sole)))@Matrix.Rotation(yaw, 4, "Z")
+            for o, b0, b1, L in P:
+                X = M@W[b0]; p0 = X.translation; d = (M@W[b1]).translation-p0 if b1 else (X.to_3x3()@V((0, 1, 0))); d = d.normalized(); o.location = p0+d*L/2; o.rotation_quaternion = V((0, 0, 1)).rotation_difference(d); o.keyframe_insert("location", frame=f); o.keyframe_insert("rotation_quaternion", frame=f)
     out = {a[0]: [] for a in act}
     for f in range(1, n+1):
         sc.frame_set(f)
-        for name, pr, c, root in act: m = pr.matrix_world.copy(); q = m.to_quaternion(); f >= 3 and out[name].append((*(m.translation-q@c.copy()*0-c), *q, *c))
+        for name, pr, c, root in act: m = pr.matrix_world.copy(); q = m.to_quaternion(); f >= RUN and out[name].append((*(m.translation-q@c.copy()*0-c), *q, *c))
     bpy.ops.rigidbody.world_remove()
     for o in tmp: bpy.data.objects.remove(o)
     sc.frame_start, sc.frame_end, sc.render.fps = old; res = {k: np.array(v, "f4") for k, v in out.items()}; tp = f"{cache}.{os.getpid()}.npz"; np.savez(tp, **res); os.replace(tp, cache); return res

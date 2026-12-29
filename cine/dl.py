@@ -79,13 +79,13 @@ def voice(*names):
 
 def polyhaven(asset, kind, res="1k"):
     """kind: model|tex|hdri. Returns local folder/file. Skips silently if already present."""
-    d = ASSETS/"ph"/f"{asset}_{res}"; ok = d/".ok"
+    d = ASSETS/"ph"/f"{asset}_{res}"; ok = d/(".ok2" if kind == "tex" else ".ok")
     if ok.exists(): return d
     with _open(f"https://api.polyhaven.com/files/{asset}") as r: f = json.load(r)
     jobs = []
     if kind == "hdri": jobs = [(f["hdri"][res]["hdr"]["url"], d/f"{asset}.hdr")]
     elif kind == "tex":
-        for k, o in (("Diffuse", "diff"), ("nor_gl", "nor"), ("Rough", "rough")):
+        for k, o in (("Diffuse", "diff"), ("nor_gl", "nor"), ("Rough", "rough"), ("Displacement", "disp")):
             if k in f: jobs.append((f[k][res if res in f[k] else sorted(f[k])[0]]["jpg"]["url"], d/f"{o}.jpg"))
     else:
         b = f["blend"][res if res in f["blend"] else sorted(f["blend"])[0]]["blend"]; jobs = [(b["url"], d/f"{asset}.blend")]+[(v["url"], d/k) for k, v in b["include"].items()]

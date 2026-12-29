@@ -86,6 +86,7 @@ class Planner:
         try: env = sets.resolve(a[0])
         except KeyError as e: s.err(e.args[0])
         kw = dict(x["kw"]); keep = kw.pop("keep", None); s.nscene += 1; tod = next((w for w in a[1:] if w in ("day", "noon", "afternoon", "morning", "evening", "sunset", "dusk", "night", "midnight", "dawn", "overcast", "moonrise", "later")), "day"); slug = " ".join(w for w in a[1:] if w != tod); L = {k: kw.pop(k) for k in list(kw) if k in ("exposure", "key", "rim", "fill", "dim")}; look = kw.pop("look", s.movie.get("look")); amb = kw.pop("amb", sets.SETS[env]["amb"]); 
+        if "wet" in kw and kw["wet"] not in ("yes", "no"): s.num(kw["wet"], "wet")
         if tod in ("night", "midnight") and amb == "birds": amb = "crickets"
         old = s.scene; s.scene = dict(env=env, tod=tod, kw=kw, slug=slug, id=s.nscene, actors=copy.deepcopy(old["actors"]) if keep and old else {}, props=copy.deepcopy(old["props"]) if keep and old else {}, extras=[], light=L, look=look, amb=amb, verb=float(kw.pop("verb", sets.SETS[env]["verb"])))
     def need(s): s.scene or s.err("start with a scene, e.g. `scene kitchen morning`"); return s.scene
@@ -152,6 +153,7 @@ class Planner:
             if "pose" in kw: kw["pose"] in POSES or s.err(f"unknown pose '{kw['pose']}' (one of {', '.join(POSES)})"); A["pose"] = kw["pose"]
             if "seat" in kw: A["seat"] = s.num(kw["seat"])
             if "mood" in kw: A["mood"] = s.mood(kw["mood"])
+            if "idle" in kw: A["idle"] = max(0, min(3, s.num(kw["idle"], "idle")))
             if "arms" in kw: A["arms"] = None if kw["arms"] == "relax" else s.armname(kw["arms"])
             if "hold" in kw: s.prop(kw["hold"]).update(hold=n, side=kw.get("side", "r")); A["arms"] = "hold" if kw.get("side") == "both" else "hold1"
         for n in a[0].split(","):       # facing after everybody stands where they should
@@ -161,7 +163,7 @@ class Planner:
                 elif "face" in kw: A["yaw"] = s.facing(kw["face"], A["pos"]); A["look"] = kw["face"] if kw["face"] in S["actors"] or kw["face"] in S["props"] else "front"
                 if "yaw" in kw: A["yaw"] = s.num(kw["yaw"])
                 if "look" in kw: A["look"] = s.tgt(kw["look"])
-        unk = set(kw)-{"pose", "seat", "mood", "arms", "hold", "side", "face", "yaw", "look", "tilt", "roll", "scale", "glow"}; unk and s.err(f"unknown option '{sorted(unk)[0]}' for set")
+        unk = set(kw)-{"pose", "seat", "mood", "arms", "hold", "side", "face", "yaw", "look", "tilt", "roll", "scale", "glow", "idle"}; unk and s.err(f"unknown option '{sorted(unk)[0]}' for set")
     def mood(s, m): m in names("MOODS") or s.err(f"unknown mood '{m}' (one of {', '.join(sorted(names('MOODS')))})"); return m
     def armname(s, m): m in names("ARMS") or s.err(f"unknown arm pose '{m}' (one of {', '.join(sorted(names('ARMS')))})"); return m
     def prop(s, n): S = s.need(); n in S["props"] or s.err(f"no prop called '{n}' (declare it: prop {n} KIND at=x,y)"); return S["props"][n]
@@ -171,6 +173,7 @@ class Planner:
         if ref: f = os.path.join(s.base, kind[5:]); os.path.isfile(f) or s.err(f"model file not found: {f}"); kind = "file:"+os.path.abspath(f)
         else: known_prop(kind) or s.err(f"unknown prop kind '{kind}'. Built in: {', '.join(sorted(prop_names()))}; or ph:<Poly Haven id>, file:<model.glb>")
         check_colours(s, kw); p = dict(kind=kind, pos=[0, 0, 0], yaw=s.num(kw.pop("yaw", 0)), tilt=s.num(kw.pop("tilt", 0)), roll=s.num(kw.pop("roll", 0)), scale=s.num(kw.pop("scale", 1)), hold=None, side="r")
+        if "at" not in kw and len(a) > 2: kw["at"] = a[2]
         if "at" in kw: p["pos"] = s.pos(kw.pop("at"))
         if "z" in kw: p["pos"][2] = s.num(kw.pop("z"))
         if "hold" in kw: h = kw.pop("hold"); s.actor(h); p.update(hold=h, side=kw.pop("side", "r")); S["actors"][h]["arms"] = "hold" if p["side"] == "both" else "hold1"
@@ -372,7 +375,7 @@ class Planner:
         n = max(2, round(d*fps)); d = n/fps; on = set(c["cam"]["on"]); A = {}
         for m, st in c["start"]["actors"].items():
             if m in c["hide"]: continue
-            acts = c["acts"].get(m, []); start = dict(pos=st["pos"], yaw=st["yaw"], pose=st["pose"], seat=st["seat"], look=st["look"], mood=st["mood"])
+            acts = c["acts"].get(m, []); start = dict(pos=st["pos"], yaw=st["yaw"], pose=st["pose"], seat=st["seat"], look=st["look"], mood=st["mood"], **({"idle": st["idle"]} if "idle" in st else {}))
             if st.get("arms"): acts = [dict(k="arms", name=st["arms"], t0=-5, side="both" if st["arms"] not in ("hold1", "think", "phone", "raise") else "r")]+acts
             A[m] = dict(rec=s.cast[m]["rec"], start=start, acts=acts)
         P = {}

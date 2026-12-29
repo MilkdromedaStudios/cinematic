@@ -72,7 +72,7 @@ def _cpu():
 
 def settings(hwd, quality=None, engine="auto", device="auto", res=None, spp=None, workers=None, threads=None, step=None):
     """merge a quality preset with what this computer has"""
-    gpu = hwd["backend"] != "CPU" and device != "cpu"; q = quality or ("high" if hwd["backend"] == "OPTIX" and gpu else "medium" if gpu else "low")
+    gpu = hwd["backend"] != "CPU" and device != "cpu"; q = quality or ("rtx" if hwd["backend"] == "OPTIX" and gpu else "medium" if gpu else "low")
     S = dict(PRESETS[q], quality=q); 
     if engine in (None, "auto"): engine = "eevee" if hwd["eevee_hw"] and q in ("draft", "preview") else "cycles"
     if engine == "eevee" and not hwd["eevee_ok"]: engine = "cycles"

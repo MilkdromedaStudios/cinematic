@@ -65,11 +65,39 @@ def mat(name, col=(.8, .8, .8), rough=.5, metal=0, coat=0, bump=0, bscale=60, em
         if noise:
             r = t.nodes.new("ShaderNodeMapRange"); r.inputs[3].default_value = 1-noise; r.inputs[4].default_value = 1+noise; L(n.outputs[0], r.inputs[0])
             x = t.nodes.new("ShaderNodeVectorMath"); x.operation = "SCALE"; x.inputs[0].default_value = c[:3]; L(r.outputs[0], x.inputs[3]); L(x.outputs[0], I["Base Color"])
+    if not (emit or alpha < 1 or trans or bump or noise):
+        n = t.nodes.new("ShaderNodeTexNoise"); n.inputs["Scale"].default_value = 7; n.inputs["Detail"].default_value = 2; tc = t.nodes.new("ShaderNodeTexCoord"); L(tc.outputs["Object"], n.inputs["Vector"]); r = t.nodes.new("ShaderNodeMapRange"); w = .10 if rough > .15 else .05
+        for a_, v_ in ((1, .3), (2, .7), (3, max(.01, rough-w*.6)), (4, min(1, rough+w))): r.inputs[a_].default_value = v_
+        L(n.outputs[0], r.inputs[0]); L(r.outputs[0], I["Roughness"])
     _mats[k] = m; return m
 
-def tex_mat(name, diff, nor=None, rough=None, rv=.6, tint=None, alpha=False, nstr=1.0, sat=1.0, scale=None, box=False, coat=0, limit=None):
+_tone = {}
+def tone(path):
+    """median linear luminance of a picture"""
+    if path not in _tone:
+        from PIL import Image
+        import numpy as np
+        with Image.open(path) as im: a = np.asarray(im.convert("RGB").resize((64, 64)), float)/255
+        _tone[path] = max(.03, float(np.median((a**2.2)@[.21, .72, .07])))
+    return _tone[path]
+def weave(m, asset, metres, strength, folds=.3):
+    """thread structure of a real cloth, laid along the UVs so that it moves with the garment. metres: size of one UV unit"""
+    d = ph_dir(asset); t = nodes(m); b = bsdf(m); I = b.inputs; L = t.links.new
+    if not d or not (d/"disp.jpg").exists(): return
+    c = t.nodes.new("ShaderNodeTexCoord"); s = t.nodes.new("ShaderNodeMapping"); q = metres/.30; s.inputs["Scale"].default_value = (q, q, q); L(c.outputs["UV"], s.inputs[0])
+    def tx(f): n = t.nodes.new("ShaderNodeTexImage"); n.image = image(d/f, True, 1024); L(s.outputs[0], n.inputs[0]); return n.outputs[0]
+    bp = t.nodes.new("ShaderNodeBump"); bp.inputs["Strength"].default_value = strength; bp.inputs["Distance"].default_value = .0012; h = tx("disp.jpg"); L(h, bp.inputs["Height"]); N = I["Normal"]
+    f = t.nodes.new("ShaderNodeBump"); f.inputs["Strength"].default_value = folds; f.inputs["Distance"].default_value = .012; g = t.nodes.new("ShaderNodeTexNoise"); g.noise_type = "RIDGED_MULTIFRACTAL"; g.inputs["Scale"].default_value = 1; g.inputs["Detail"].default_value = 0; g.inputs["Distortion"].default_value = .6      # soft creases, longer than wide
+    s2 = t.nodes.new("ShaderNodeMapping"); s2.inputs["Scale"].default_value = (metres*7, metres*3.2, 1); s2.inputs["Rotation"].default_value = (0, 0, .5); L(c.outputs["UV"], s2.inputs[0]); L(s2.outputs[0], g.inputs["Vector"]); L(g.outputs[0], f.inputs["Height"]); L(f.outputs[0], bp.inputs["Normal"])
+    if N.is_linked: L(N.links[0].from_socket, f.inputs["Normal"])
+    L(bp.outputs[0], N); mr = t.nodes.new("ShaderNodeMapRange"); mr.inputs[3].default_value = 1-.28*strength; mr.inputs[4].default_value = 1+.16*strength; L(h, mr.inputs[0]); x = t.nodes.new("ShaderNodeVectorMath"); x.operation = "SCALE"; L(mr.outputs[0], x.inputs[3]); B = I["Base Color"]
+    if B.is_linked: L(B.links[0].from_socket, x.inputs[0])
+    else: x.inputs[0].default_value = B.default_value[:3]
+    L(x.outputs[0], B)
+
+def tex_mat(name, diff, nor=None, rough=None, rv=.6, tint=None, alpha=False, nstr=1.0, sat=1.0, scale=None, box=False, coat=0, limit=None, disp=None, depth=.004, flat=False):
     """image based material. box=True: world-space box projection at `scale` metres per tile (no UVs needed)"""
-    k = ("tex", name, str(diff), str(tint), alpha, sat, scale, box, rv)
+    k = ("tex", name, str(diff), str(tint), alpha, sat, scale, box, rv, flat)
     if k in _mats:
         try: _mats[k].name; return _mats[k]
         except ReferenceError: pass
@@ -84,27 +112,48 @@ def tex_mat(name, diff, nor=None, rough=None, rv=.6, tint=None, alpha=False, nst
         return n
     d = tx(diff); o = d.outputs[0]
     if sat != 1: h = t.nodes.new("ShaderNodeHueSaturation"); h.inputs["Saturation"].default_value = sat; L(o, h.inputs["Color"]); o = h.outputs[0]
+    if flat and tint is not None: q = tone(diff); tint = tuple(min(4, c/q) for c in rgb(tint))      # keep the relief of the paint, replace its colour
     if tint is not None:
         x = t.nodes.new("ShaderNodeVectorMath"); x.operation = "MULTIPLY"; x.inputs[1].default_value = rgb(tint); L(o, x.inputs[0]); o = x.outputs[0]
+    macro = None
+    if box: # stains, sun and years: slow drifts of tone and shine that also hide the repeat of the tile
+        c0 = t.nodes.new("ShaderNodeTexCoord"); no = [t.nodes.new("ShaderNodeTexNoise") for _ in range(2)]
+        for n_, sc_, dt in zip(no, (.55, 3.1), (1, 2.5)): n_.inputs["Scale"].default_value = sc_; n_.inputs["Detail"].default_value = dt; n_.inputs["Roughness"].default_value = .62; L(c0.outputs["Object"], n_.inputs["Vector"])
+        ad = t.nodes.new("ShaderNodeMath"); ad.operation = "MULTIPLY_ADD"; ad.inputs[1].default_value = .55; L(no[1].outputs[0], ad.inputs[0]); mu = t.nodes.new("ShaderNodeMath"); mu.operation = "MULTIPLY"; mu.inputs[1].default_value = .45; L(no[0].outputs[0], mu.inputs[0]); L(mu.outputs[0], ad.inputs[2]); macro = ad.outputs[0]
+        mr = t.nodes.new("ShaderNodeMapRange"); [setattr(mr.inputs[a_], "default_value", v_) for a_, v_ in ((1, .33), (2, .66), (3, .90 if flat else .80), (4, 1.05 if flat else 1.10))]; L(macro, mr.inputs[0]); x = t.nodes.new("ShaderNodeVectorMath"); x.operation = "SCALE"; L(o, x.inputs[0]); L(mr.outputs[0], x.inputs[3]); o = x.outputs[0]
     L(o, I["Base Color"]); I["Roughness"].default_value = rv; I["Coat Weight"].default_value = coat
     if alpha: L(d.outputs[1], I["Alpha"])
-    if rough and os.path.exists(rough): L(tx(rough, True).outputs[0], I["Roughness"])
-    if nor and os.path.exists(nor):
+    if rough and os.path.exists(rough):
+        r_ = tx(rough, True).outputs[0]
+        if macro: q_ = t.nodes.new("ShaderNodeMapRange"); [setattr(q_.inputs[a_], "default_value", v_) for a_, v_ in ((1, .3), (2, .7), (3, .09), (4, -.09))]; L(macro, q_.inputs[0]); z_ = t.nodes.new("ShaderNodeMath"); z_.use_clamp = True; L(r_, z_.inputs[0]); L(q_.outputs[0], z_.inputs[1]); r_ = z_.outputs[0]
+        L(r_, I["Roughness"])
+    if box and disp and os.path.exists(disp):      # true height map: mortar, grain and chips have real depth
+        bp = t.nodes.new("ShaderNodeBump"); bp.inputs["Strength"].default_value = min(1, .85*nstr); bp.inputs["Distance"].default_value = depth*(scale or 1); L(tx(disp, True).outputs[0], bp.inputs["Height"]); L(bp.outputs[0], I["Normal"])
+    elif nor and os.path.exists(nor):
         n = t.nodes.new("ShaderNodeNormalMap"); n.inputs["Strength"].default_value = nstr; L(tx(nor, True).outputs[0], n.inputs["Color"])
         if not box: L(n.outputs[0], I["Normal"])
-        else:   # box-projected normals: use the green channel as height-like bump, orientation independent
+        else:   # no height map: use the green channel as bump, orientation independent
             bp = t.nodes.new("ShaderNodeBump"); bp.inputs["Strength"].default_value = .25*nstr; bp.inputs["Distance"].default_value = .01; L(n.id_data.links[-1].from_socket, bp.inputs["Height"]); L(bp.outputs[0], I["Normal"])
     _mats[k] = m; return m
+
+def clear(name, ior=1.5, rough=.01, tint=(1, 1, 1)):
+    """thin clear glass or water: mirrors by the angle of view and lets light and shadows straight through"""
+    if name in _mats:
+        try: _mats[name].name; return _mats[name]
+        except ReferenceError: pass
+    m = bpy.data.materials.new(name); m.use_nodes = True; t = m.node_tree; t.nodes.clear(); N = t.nodes.new; o, x, f, a, g = (N("ShaderNode"+n) for n in ("OutputMaterial", "MixShader", "Fresnel", "BsdfTransparent", "BsdfGlossy")); f.inputs[0].default_value = ior; g.inputs["Roughness"].default_value = rough; a.inputs[0].default_value = (*tint, 1)
+    L = t.links.new; L(f.outputs[0], x.inputs[0]); L(a.outputs[0], x.inputs[1]); L(g.outputs[0], x.inputs[2]); L(x.outputs[0], o.inputs[0]); _mats[name] = m; return m
 
 def ph_dir(a):
     for r in ("4k", "2k", "1k"):
         d = ASSETS/"ph"/f"{a}_{r}"
         if (d/".ok").exists(): return d
-def surf(asset, scale=2.0, fallback=(.5, .5, .5), tint=None, rv=.7, coat=0, sat=1.0, nstr=1.0):
+def surf(asset, scale=2.0, fallback=(.5, .5, .5), tint=None, rv=.7, coat=0, sat=1.0, nstr=1.0, paint=None, depth=.004):
     """Poly Haven surface, box mapped; plain colour when the texture is not available (offline)"""
+    if paint is not None: fallback = tint = paint
     d = ph_dir(asset)
     if not d or not (d/"diff.jpg").exists(): return mat(asset, fallback, rv, bump=.3, noise=.1, coat=coat)
-    return tex_mat(asset, d/"diff.jpg", os.fspath(d/"nor.jpg"), os.fspath(d/"rough.jpg"), rv, tint, box=True, scale=scale, coat=coat, sat=sat, nstr=nstr)
+    return tex_mat(asset, d/"diff.jpg", os.fspath(d/"nor.jpg"), os.fspath(d/"rough.jpg"), rv, tint, box=True, scale=scale, coat=coat, sat=0 if paint is not None else sat, nstr=nstr, disp=os.fspath(d/"disp.jpg"), depth=depth, flat=paint is not None)
 
 # ---------------------------------------------------------------- objects
 _col = [None]

@@ -41,11 +41,12 @@ def _enc(n, q, vf):
 def look(spec, w, h, fps, n, grade):
     """finishing filters for one shot: grade, bloom, grain, vignette, fades"""
     d = n/fps; f = [f"scale={w}:{h}:flags=lanczos"]
+    if grade.get("calm"): a, b_ = {1: (.02, .04), 2: (.04, .08)}[grade["calm"]]; f.append("atadenoise="+":".join(f"{i}a={a}:{i}b={b_}" for i in range(3))+":s=5")      # averages over time where nothing moves: no boiling, no ghosts
     if grade.get("sharp"): f.append("unsharp=5:5:0.35")
     look = grade.get("look", "")
     f += {"warm": ["colorbalance=rm=.05:bm=-.05:rh=.03:bh=-.03"], "cool": ["colorbalance=rm=-.05:bm=.05:bs=.04"], "memory": ["eq=saturation=.80:gamma=1.06", "colorbalance=rm=.015:gm=.005:bm=-.01"],
           "bleak": ["eq=saturation=.5:contrast=1.06:gamma=.94", "colorbalance=bm=.04"], "dream": ["eq=saturation=1.15:gamma=1.08"], "noir": ["hue=s=0", "eq=contrast=1.2"]}.get(look, [])
-    if grade.get("grain", 1): f.append("noise=alls=4:allf=t")
+    if grade.get("grain", 1): f.append("noise=alls=2:allf=t")
     f.append("vignette=PI/14")
     for k, side in ((spec.get("fin"), "in"), (spec.get("fout"), "out")):
         if k: f.append(f"fade=t={side}:st={0 if side == 'in' else max(0, d-k[1]):.3f}:d={k[1]}:color={k[0]}")
@@ -58,7 +59,7 @@ def encode_segment(pattern, fps_in, n, dst, spec, w, h, fps, q, enc, grade, over
     ins = ["-framerate", fps_in, "-start_number", "0", "-i", pattern]; fade = [x for x in vf.split(",") if x.startswith("fade=")]; body = [x for x in vf.split(",") if not x.startswith("fade=")]
     g = f"[0:v]{body[0]}"       # scale first, filters on the few source frames, then repeat them up to the output rate
     if b: g += f",format=gbrp,split[a][b];[b]curves=all='0/0 0.62/0 1/1',gblur=sigma={max(3, h//54)}[c];[a][c]blend=all_mode=screen:all_opacity={b}"
-    g += "".join(","+x for x in body[1:])+f",tpad=stop_mode=clone:stop_duration=1,fps={fps}:round=up:start_time=0"
+    g += "".join(","+x for x in body[1:])+",tpad=stop_mode=clone:stop_duration=1"+(f",minterpolate=fps={fps}:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1:scd=none" if grade.get("tween") else "")+f",fps={fps}:round=up:start_time=0"
     for i, (p, a0, a1, fi, fo) in enumerate(overlays, 1):
         ins += ["-loop", 1, "-framerate", fps, "-t", f"{d+.1:.3f}", "-i", os.fspath(p)]; a0 = max(0, a0); al = "format=rgba"+(f",fade=t=in:st={a0:.3f}:d={fi:.3f}:alpha=1" if fi > 0 else "")+(f",fade=t=out:st={max(a0, a1-fo):.3f}:d={fo:.3f}:alpha=1" if fo > 0 else "")
         g += f"[v{i}];[{i}:v]{al}[t{i}];[v{i}][t{i}]overlay=0:0:format=auto:enable='between(t,{a0:.3f},{a1:.3f})'"
