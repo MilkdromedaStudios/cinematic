@@ -53,11 +53,13 @@ MOODS = {
     "embarrassed": dict(_lr(mouthPress=.4, mouthSmile=.2, eyeSquint=.15), browInnerUp=.55), "shy": dict(_lr(mouthSmile=.25, mouthPress=.2), browInnerUp=.4), "sleep": dict(_lr(eyeBlink=1)), "closed": dict(_lr(eyeBlink=1)), "awe": dict(_lr(browOuterUp=.55, eyeWide=.5), browInnerUp=.55, jawOpen=.2), "deadpan": dict(_lr(eyeBlink=.12, mouthPress=.15)),
 }
 MOODS.update(shout=MOODS["angry"], whisper=MOODS["worried"], quiet=MOODS["tender"], dry=MOODS["deadpan"], nervous=MOODS["worried"], hopeful=MOODS["tender"], amused=MOODS["smile"], focus=MOODS["determined"], sarcastic=MOODS["smug"], pain=MOODS["cry"], relieved=MOODS["smile"], fast=MOODS["neutral"], slow=MOODS["neutral"])
+import lips, body
 MOUTH = ("mouth", "jaw")
 UPPER = {"happy", "laugh", "excited", "cheer"}
 
 class Actor:
     def __init__(s, name, rig, spec, world):
+        s.lips = {}
         s.name, s.rig, s.spec, s.world = name, rig, spec, world; s.b = rig.data.bones; s.rest = {b.name: b.matrix_local.copy() for b in s.b}; s.h = {n: s.b[n].head_local.copy() for n in s.rest}
         s.par = {b.name: b.parent.name if b.parent else None for b in s.b}; s.order = [n for n in s.b.keys() if not s.par[n]]
         for n in s.order: s.order += [c.name for c in s.b[n].children]
@@ -69,7 +71,7 @@ class Actor:
             f = (h["middle_01_"+sd]-h["hand_"+sd]).normalized(); q = h["index_01_"+sd]-h["pinky_01_"+sd]; n = f.cross(q).normalized()*(1 if sd == "l" else -1); s.fing[sd] = (f, n, basis(f, n))
         s.meshes = [o for o in rig.children if o.type == "MESH" and o.data.shape_keys]; s.units = sorted({k.name for o in s.meshes for k in o.data.shape_keys.key_blocks}-{"Basis"})
         A = spec["acts"]; g = lambda *k: sorted([a for a in A if a["k"] in k], key=lambda a: a["t0"])
-        s.moves = g("walk", "turn", "pose"); s.looks = g("look"); s.arms = g("arms"); s.moods = g("mood"); s.says = g("say"); s.hits = g("hit"); s.hand = {}; s._segs()
+        s.moves = g("walk", "turn", "pose"); s.looks = g("look"); s.arms = g("arms"); s.moods = g("mood"); s.says = g("say"); s.hits = g("hit"); s.hand = {}; s.raw = {}; s._segs(); s.live = float(spec["start"].get("idle", 1)); s.kid = 1.3 if s.H < 1.5 else 1; s.sim = body.Body(s)
 
     # ---------------- root motion
     def _segs(s):
@@ -157,6 +159,12 @@ class Actor:
         elif n == "bend": st.update(pit=48, sp=28, y=-.10*L)
         elif n == "ride": st.update(z=seat+.052*s.H, pit=16, sp=16, feet=[(hw*.9, .10*L, .22*L, 2, 0), (-hw*.9, .16*L, .02*L, -2, 0)])
         return st
+    def jump(s, t):
+        z = 0
+        for a in s.hits:
+            x = (t-a["t0"])/a["dur"]
+            if a["name"] == "jump" and .25 < x < .8: z += a.get("amt", 1)*.32*4*(x-.25)*(.8-x)/.3025
+        return z
     def torso(s, t):
         """current blended body pose"""
         g = s._at(t); b = s.base(g["pose"])
@@ -202,7 +210,10 @@ class Actor:
         rest = {"sit": "lap", "slouch": "lap", "floor": "knees", "hugknees": "knees", "kneel": "lap", "kneel2": "lap", "crouch": "knees", "lean": "work", "leanback": "crossed", "situp": "lap", "ride": "push"}
         g0 = s._at(t); a, b = rest.get(g0.get("pose0", g0["pose"])[0]), rest.get(pose)
         if a and wp < 1: lay(ARMS[a], 1-wp if a != b else 1)
-        if b: lay(ARMS[b], wp if a != b or wp >= 1 else 1)
+        if b:
+            on = None
+            if pose == "kneel2": p0, y0, _, _ = s.root(t); on = p0+fwd(y0)*.19*s.leg+rz(y0)@V((side*s.hw*1.3, 0, 0))+V((0, 0, .51*s.leg+s.ank))      # on the thigh itself, however far the back leans
+            lay(ARMS[b], wp if a != b or wp >= 1 else 1, on)
         if u is not None:
             w = min(1, ss(0, .8, u) if g["es"] else 1, ss(0, .8, g["N"]-u) if g["ee"] else 1); lead = 1 if ("l" if s.seed % 2 else "r") == sd else -1; sw = lead*math.cos(math.pi*u); amp = dict(run=.34, sprint=.42, sneak=.08, slow=.13, march=.34).get(g["style"], .23)
             q = dict(HANG); q["pos"] = V((.12, .10+sw*amp, -.93+.14*abs(sw)*amp*2))
@@ -245,7 +256,9 @@ class Actor:
         return cur
 
     # ---------------- full solve in armature space
-    def solve(s, t):
+    def solve(s, t, st=None):
+        """pose at time t. st: state of the body physics (taken from the simulation unless the simulation itself is asking)"""
+        Z = (st or s.sim.at(t)).v
         pos, yaw, g, u, feet = s.feet(t); b, wp, _ = s.torso(t); h = s.h; T = {}; W = {}; Ry = rz(yaw); inv = rz(-yaw); O = V((0, 0, s.sole)); loc = lambda p: inv@(p-pos)+O
         say = s._speech(t); talk = (say["on"], say["env"], say["emo"]); gy, gp = s.gaze(t, .08, .42); ey, ep = s.gaze(t, 0, .13); hy = wrap(gy-yaw); hp = gp; lie = b.get("lie", 0)
         # one-shot body gestures
@@ -267,15 +280,19 @@ class Actor:
         # pelvis
         run = bool(u is not None and g["run"]); mv = 0
         if u is not None: mv = min(1, ss(0, 1, u) if g["es"] else 1, ss(0, 1, g["N"]-u) if g["ee"] else 1)
-        breath = math.sin(t*1.55+s.seed)*(1+.8*run); still = 1-mv; sway = nz(t, 1+s.seed, .16)*still*(1-lie)
+        breath = math.sin(Z[19])*(1+1.7*Z[20]); still = 1-mv; up = (1-min(1, lie))*(b["feet"] is None); fear = max([body.FEAR.get(q["name"], 0) for q in s.moods if q["t0"] <= t][-1:]+[body.FEAR.get(say["emo"], 0)*say["on"], body.FEAR.get(s.spec["start"].get("mood"), 0) if not any(q["t0"] <= t for q in s.moods) else 0])
+        w0, w1, wk = body.stance(s.seed, t); shift = mix(w0, w1, wk)*still*up*min(1, s.live)*(1 if "pos" in g and u is None else 0); sway = (body.drift(t, 1+s.seed)*1.5*s.live*s.kid+1.55*shift)*still*(1-lie); trem = lambda k, f=7.3: nz(t, k+s.seed, f)*(.16+1.5*fear)*s.live      # muscles never hold perfectly still
         lead = 1 if s.seed % 2 else -1; ph = lead*math.cos(math.pi*(u or 0)); bob = (.5-.5*math.cos(2*math.pi*(u or 0)))
         lean = mv*dict(run=11, sprint=17, sneak=20, slow=0, march=0).get(g.get("style"), 3)+X["rec"]
         pz = b["z"]-X["duck"]+X["jump"]+mv*(.020*s.leg*(bob-.7) if not run else .055*s.leg*(bob-.9)); py = b["y"]
         if g.get("style") == "sneak": pz -= .10*s.leg*mv
-        pel = V((.022*s.H*sway+mv*.012*s.H*math.sin(math.pi*(u or 0))*lead, -py, pz))+O
-        tpel = R(b["pit"]+lean*.45+.6*sway); Rp = rz(R(7*ph*mv*(-1)))@rx(tpel)@ry(R(-2.2*sway+3*mv*math.sin(math.pi*(u or 0))*lead*(-1)))
+        lag, bal, hdl = (inv@V((Z[i], Z[i+1], 0)) for i in (0, 2, 21)); soft = .25+.75*up; pz += max(-.10, min(.03, Z[4]))*(soft if lie < .5 else 0)-.007*s.leg*abs(shift)
+        pel = V((.022*s.H*sway+mv*.012*s.H*math.sin(math.pi*(u or 0))*lead+bal.x*s.leg*.42*up, -py+bal.y*s.leg*.42*up+.006*s.H*body.drift(t, 63+s.seed)*still*s.live*up, pz))+O
+        def tip(q, k):      # lean towards a direction given as a horizontal vector (radians)
+            n = q.length*k; return Matrix.Rotation(n, 3, V((-q.y, q.x, 0))) if n > 1e-5 else Matrix.Identity(3)
+        tpel = R(b["pit"]+lean*.45+.6*sway); Rp = rz(R(7*ph*mv*(-1)))@rx(tpel)@ry(R(-2.2*sway+3*mv*math.sin(math.pi*(u or 0))*lead*(-1))); Rp = tip(bal, .5)@Rp
         # turn the chest towards a target that is far to the side
-        tw = max(-R(32), min(R(32), hy*.36))*(1-lie*.8)*(1-.5*mv)+R(7*ph*mv*.9)+R(2.5*nz(t, 5+s.seed, .23))
+        tw = max(-R(32), min(R(32), hy*.36))*(1-lie*.8)*(1-.5*mv)+R(7*ph*mv*.9)+R(3.2*body.drift(t, 5+s.seed)*s.live)+Z[5]*(1-lie)
         F = {}   # feet in armature space
         for sd in "lr":
             fp, fy, pit, lift = feet[sd]; p = loc(fp); p.z += lift+X["jump"]; fr = [p, wrap(fy-yaw), pit]; i = 0 if sd == "l" else 1
@@ -283,6 +300,8 @@ class Actor:
             if b["feet"]: fr = spec(b["feet"][i])
             elif "fa" in b:
                 A = spec(b["fa"][i]) if b["fa"] else fr; B = spec(b["fb"][i]) if b["fb"] else fr; k = b["k"]; d = (A[0]-B[0]).length; q = min(1, d/.15); fr = [A[0].lerp(B[0], k)+V((0, 0, .06*q*math.sin(math.pi*k))), mix(A[1], B[1], k), mix(A[2], B[2], k)+12*q*math.sin(math.pi*k)]
+            if up and u is None and s.live:      # the resting foot slides forward, its heel comes up
+                sg = 1 if sd == "l" else -1; o = lambda w: max(0, -w*sg); r0, r1 = o(w0), o(w1); r_ = mix(r0, r1, wk)*still*up*min(1, s.live); fr[0] = fr[0]+rz(fr[1])@V((sg*.010*r_*s.H, -.030*r_*s.H, .016*abs(r1-r0)*math.sin(math.pi*wk)*still)); fr[1] += R(5*sg*r_); fr[2] += 7*max(0, r_-.6)+9*abs(r1-r0)*math.sin(math.pi*wk)*still
             F[sd] = fr
         legs = {}
         for sd, (p, fy, pit) in F.items():
@@ -292,18 +311,20 @@ class Actor:
             for sd, a in legs.items():
                 hip = pel+Rp@(h["thigh_"+sd]-h["pelvis"]); d = V((a.x-hip.x, a.y-hip.y)).length; mx = s.leg*.994; dz = hip.z-a.z; ok = math.sqrt(max(.01, mx*mx-d*d))
                 if dz > ok and lie < .5 and not (run and feet[sd][3] > .03): pel.z -= dz-ok
-        rots = {"pelvis": Rp}; sp = b["sp"]+lean*.55+X["bounce"]+.8*breath+(3 if say["on"] and not lie else 0)*(say["env"]*1.2-.2)+1.5*nz(t, 7+s.seed, .3)
+        rots = {"pelvis": Rp}; sp = b["sp"]+lean*.55+X["bounce"]+1.15*breath+(3 if say["on"] and not lie else 0)*(say["env"]*1.2-.2)+1.5*nz(t, 7+s.seed, .3)
         # reach further than the arm: bend the spine
         cur = {sd: s.arm_state(sd, t, g, u, talk) for sd in "lr"}; bend = 0
+        for i, sd in enumerate("lr"):      # inertia of the arms: loose ones swing, busy ones overshoot a little
+            c = cur[sd]; s.raw[sd] = tuple(c["pos"]); side = 1 if sd == "l" else -1; w = ss(.70, .90, -c["pos"].z)*(1-c["tw"])*(1-lie); q = inv@V((Z[6+2*i], Z[7+2*i], 0)); k = 0 if "ptdir" in c else 1-c["tw"]; c["pos"] = c["pos"]+V((side*q.x*w, -q.y*w, 0))+V(Z[10+3*i:13+3*i])*k+V((trem(91+side), trem(93+side), trem(95+side)))*.012*(1-.6*c["tw"])
         for sd, c in cur.items():
             if c["tgt"] is not None and c["tw"] > .01:
                 sh = pel+Rp@(h["upperarm_"+sd]-h["pelvis"]); d = (loc(c["tgt"])-sh); far = d.length-.90*s.arm
                 if far > 0: bend = max(bend, min(46, math.degrees(far/(.30*s.H))*1.05)*c["tw"]*(1 if d.y < 0 else 0)); 
         sp += bend
-        for i, n in enumerate(("spine_01", "spine_02", "spine_03")): f = (i+1)/3; rots[n] = rz(tw*f)@rx(tpel+R(sp*f))@ry(R(1.6*sway*f))
+        for i, n in enumerate(("spine_01", "spine_02", "spine_03")): f = (i+1)/3; rots[n] = tip(lag, f*.9)@tip(bal, .5+.3*f)@rz(tw*f)@rx(tpel+R(sp*f))@ry(R(1.9*sway*f+.25*trem(83, 5)))
         ctw = tw; hyr = max(-R(72), min(R(72), wrap(hy-ctw)*.86)); hpr = max(-R(38), min(R(44), hp*.72))
         if lie > .5: Hd = rots["spine_03"]@rz(hyr*.5)@rx(R(12)+hpr*.2)
-        else: Hd = rz(ctw+hyr)@rx(hpr+R(X["nod"]+1.8*nz(t, 9+s.seed, .4)+(4.5*say["env"]*nz(t, 15, 1.7)-2.2*say["beat"])*say["on"]))@ry(R(X["tilt"]+2.6*nz(t, 17+s.seed, .35)+3*nz(t, 19, .8)*say["on"])); Hd = rz(R(X["shake"]+3.5*nz(t, 21, .9)*say["on"]))@Hd
+        else: Hd = rz(ctw+hyr)@rx(hpr+R(X["nod"]+1.8*nz(t, 9+s.seed, .4)+(4.5*say["env"]*nz(t, 15, 1.7)-2.2*say["beat"])*say["on"]))@ry(R(X["tilt"]+2.6*nz(t, 17+s.seed, .35)+3*nz(t, 19, .8)*say["on"])); Hd = tip(lag, .45)@tip(hdl, 1)@rz(R(X["shake"]+3.5*nz(t, 21, .9)*say["on"]+1.6*body.drift(t, 27+s.seed)*s.live+trem(85)))@rx(R(1.3*body.drift(t, 29+s.seed)*s.live+trem(87)))@Hd
         rots["head"] = Hd; rots["neck_01"] = rots["spine_03"].to_quaternion().slerp(Hd.to_quaternion(), .45).to_matrix(); C = rots["spine_03"]; limb = {}
         def two(a, bb, c, tgt, pole, rp, root):
             l1 = (h[bb]-h[a]).length; l2 = (h[c]-h[bb]).length; v = tgt-root; d = max(abs(l1-l2)*1.02+.01, min(v.length, (l1+l2)*.9985)); uu = v.normalized() if v.length > 1e-6 else V((0, 0, -1)); po = pole-uu*pole.dot(uu); po = po.normalized() if po.length > 1e-4 else uu.orthogonal()
@@ -323,7 +344,7 @@ class Actor:
         for sd in "lr":
             side = 1 if sd == "l" else -1; c = cur[sd]; cl, ua, la, ha = "clavicle_"+sd, "upperarm_"+sd, "lowerarm_"+sd, "hand_"+sd; m3 = lambda v: V((side*v.x, -v.y, v.z)); fr = C
             if c["yaw"] > 0: fr = C.to_quaternion().slerp(rz(ctw).to_quaternion(), c["yaw"]*(1-min(1, lie))).to_matrix()
-            raise_ = max(0, c["pos"].z+.1)*16+c["clav"]+1.0*breath+X["shr"]; put(cl, C@ry(R(-side*raise_))@rz(R(-side*max(0, c["pos"].y-.55)*22)), att("spine_03", cl)); sh = att(cl, ua); tgt = sh+fr@(m3(c["pos"])*s.arm); fing = fr@m3(c["fing"]) if c["fing"] is not None else None; palm = fr@m3(c["palm"])
+            raise_ = max(0, c["pos"].z+.1)*16+c["clav"]+(1.7+1.2*Z[20])*breath+X["shr"]; put(cl, C@ry(R(-side*raise_))@rz(R(-side*max(0, c["pos"].y-.55)*22)), att("spine_03", cl)); sh = att(cl, ua); tgt = sh+fr@(m3(c["pos"])*s.arm); fing = fr@m3(c["fing"]) if c["fing"] is not None else None; palm = fr@m3(c["palm"])
             if c["tgt"] is not None and c["tw"] > 0: tgt = tgt.lerp(loc(c["tgt"])-(V((0, -1, 0))*.075*s.H*.55), c["tw"])
             if "ptdir" in c:
                 d = (loc(c["ptdir"][0])-sh).normalized(); w = c["ptdir"][1]; tgt = tgt.lerp(sh+d*s.arm*.96, w); fing = d if fing is None else fing.lerp(d, w)
@@ -333,6 +354,7 @@ class Actor:
             Rh = basis(fd, palm)@B0.transposed(); q0 = limb[la]@n0; q0 -= fa*q0.dot(fa); q1 = Rh@n0; q1 -= fa*q1.dot(fa); a = 0
             if q0.length > .1 and q1.length > .1: a = math.atan2(q0.cross(q1).dot(fa), q0.dot(q1))
             put(la, Matrix.Rotation(a*.55, 3, fa)@limb[la], att(ua, la)); put(ha, Rh, att(la, ha)); s.hand[sd] = (Rh, att(la, ha))
+        if "hair" in s.rest: q = V(Z[16:19]); put("hair", T["head"][0]@(Matrix.Rotation(q.length, 3, q) if q.length > 1e-5 else Matrix.Identity(3)), att("head", "hair"))
         s.eyes = {}
         for sd in "lr":
             n = "eye_"+sd
@@ -342,14 +364,15 @@ class Actor:
             if n in W: continue
             pn = s.par[n]; m = W[pn]@s.rest[pn].inverted()@s.rest[n]; fn = n.split("_")[0]
             if fn in ("index", "middle", "ring", "pinky", "thumb"):
-                sd = n[-1]; c = cur[sd]; k = c["idx"] if fn == "index" else c["curl"]; k = min(1, max(0, k+dict(index=-.05, middle=0, ring=.05, pinky=.09, thumb=0)[fn]*(1-k)+.05*nz(t, 81+len(n), .5))); j = int(n.split("_")[1]); ang = (62, 88, 58)[j-1]*k if fn != "thumb" else (18, 30, 40)[j-1]*k
+                sd = n[-1]; c = cur[sd]; k = c["idx"] if fn == "index" else c["curl"]; k = min(1, max(0, k+dict(index=-.05, middle=0, ring=.05, pinky=.09, thumb=0)[fn]*(1-k)+(.10*nz(t, 81+len(n)+s.seed, .5)+.07*nz(t, 82+len(n)+ord(sd), 1.7)*fear)*s.live*s.kid)); j = int(n.split("_")[1]); ang = (62, 88, 58)[j-1]*k if fn != "thumb" else (18, 30, 40)[j-1]*k
                 f0, n0, _ = s.fing[sd]; ax = s.rest[n].inverted().to_3x3()@(f0.cross(n0)); m = m@Matrix.Rotation(R(ang), 4, ax)
             W[n] = m
         s.say = say; return pos, yaw, W
 
     # ---------------- face
     def _saccade(s, t):
-        i = int(math.floor((t+s.seed)/1.35)); o = R(1.6)*nz(i*3.7, 23+s.seed), R(1.0)*nz(i*5.1, 29+s.seed); return o
+        x = (t+s.seed)/.62; i = int(math.floor(x)); q = lambda j: body._rand(s.seed, "eye", j-(body._rand(s.seed, "e", j).random() < .45)); f = lambda j: (q(j).gauss(0, 1), q(j+977).gauss(0, 1), q(j//4+31).random()); a, b_ = f(i-1), f(i); k = ss(0, .07, x-i)      # quick jumps between the eyes and mouth of whoever is watched; now and then a glance aside
+        far = lambda c: 1+(4.2*s.live if c[2] < .13 and not s.say["on"] else 0) if hasattr(s, "say") else 1; return R(1.15)*mix(a[0]*far(a), b_[0]*far(b_), k), R(.8)*mix(a[1]*far(a), b_[1]*far(b_), k)
     def _speech(s, t):
         for a in s.says:
             if a["t0"]-.12 <= t <= a["t0"]+a["dur"]+.35:
@@ -363,16 +386,16 @@ class Actor:
         for a, k in zip(M, w):
             if k > .003:
                 for n, v in MOODS.get(a["name"], {}).items(): add(n, v*k*a.get("w", 1)*(.5 if n.startswith(MOUTH) and sp["on"] > .5 else 1 if not n.startswith(MOUTH) else 1-.5*sp["on"]))
-        for n in ("eyeSquintLeft", "eyeSquintRight", "browInnerUp"): add(n, .05*nz(t, 91+len(n), .5))
+        for i, n in enumerate(("eyeSquintLeft", "eyeSquintRight", "browInnerUp", "browOuterUpLeft", "browOuterUpRight", "browDownLeft", "browDownRight", "mouthSmileLeft", "mouthSmileRight", "mouthLeft", "mouthRight", "mouthPressLeft", "mouthPressRight", "noseSneerLeft", "noseSneerRight", "cheekSquintLeft")): add(n, max(-.05, .16*nz(t, 91+i//2*2+.2*(i % 2)+s.seed, .55))*s.live*(1-.7*sp["on"] if n.startswith("mouth") else 1))      # a face at rest keeps changing
         if sp["a"]:
-            x = sp["x"]; vis = sp["a"]["vis"]; acc = {}; tot = 0; gain = dict(shout=1.25, angry=1.12, excited=1.1, whisper=.8, quiet=.85, sad=.85, tired=.8).get(sp["emo"], 1)
-            for (tc, v, wt, d) in vis:
-                hw = max(.062, d*.8)
-                if abs(x-tc) < hw*1.6: k = max(0, 1-abs(x-tc)/(hw*1.6)); k = k*k*(3-2*k); acc[int(v)] = acc.get(int(v), 0)+k*wt; tot += k
-            n = max(1, tot)
-            for v, k in acc.items():
-                if v: add("V%02d" % v, k/n*1.06*gain)
-            add("jawOpen", .10*sp["env"]*gain); add("browInnerUp", .22*sp["beat"]); add("browOuterUpLeft", .16*sp["beat"]); add("browOuterUpRight", .16*sp["beat"])
+            a = sp["a"]; k_ = a["t0"]
+            if k_ not in s.lips: s.lips[k_] = lips.track(a["vis"], a["env"], a["dur"])
+            sh, jaw, shut = lips.at(s.lips[k_], sp["x"]); gain = dict(shout=1.25, angry=1.12, excited=1.1, whisper=.85, quiet=.88, sad=.88, tired=.82).get(sp["emo"], 1)
+            for n in o:      # a mood may colour the mouth but never keep it from closing
+                if n.startswith(MOUTH): o[n] *= 1-(.9 if n in ("jawOpen", "mouthOpen") or "Upper" in n or "Lower" in n else .25)*shut
+            for v in range(1, 22):
+                if sh[v] > .004: add("V%02d" % v, float(sh[v])*(1.0 if v in (18, 21) else 1.04*gain))
+            add("jawOpen", (.24*jaw+.05*sp["env"]*(1-shut))*gain); add("browInnerUp", .22*sp["beat"]); add("browOuterUpLeft", .16*sp["beat"]); add("browOuterUpRight", .16*sp["beat"])
         for a in s.hits:
             x = (t-a["t0"])/a["dur"]
             if 0 < x < 1 and a["name"] == "laugh": add("jawOpen", .22*abs(math.sin(t*13))*math.sin(math.pi*x)); add("mouthSmileLeft", .4*math.sin(math.pi*x)); add("mouthSmileRight", .4*math.sin(math.pi*x))

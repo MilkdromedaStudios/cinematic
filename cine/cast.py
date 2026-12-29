@@ -6,8 +6,8 @@ KINDS = {
     "oldwoman": dict(gender=.05, age=70, hair="bob2", haircolor="#a8a39a", top="sweater", bottom="slacks", topcolor="maroon", bottomcolor="charcoal", shoes="loafers", voice="bf_emma", pitch=.94), "oldman": dict(gender=.96, age=70, hair="swept", top="sweater", bottom="slacks", topcolor="olive", bottomcolor="charcoal", shoes="brown", voice="bm_george", pitch=.95),
 }
 KINDS["kid"] = KINDS["boy"]
-REC = ("gender", "age", "height", "weight", "muscle", "proportions", "race", "skin", "hair", "haircolor", "browcolor", "brows", "eyes", "outfit", "top", "bottom", "topcolor", "bottomcolor", "trim", "pattern", "patterncolor", "shoes", "shoecolor", "glasses", "glassescolor", "hat", "hatcolor", "shape")
-NUM = ("gender", "age", "height", "weight", "muscle", "proportions", "brows")
+REC = ("gender", "age", "height", "weight", "muscle", "proportions", "race", "skin", "hair", "haircolor", "browcolor", "brows", "eyes", "outfit", "top", "bottom", "topcolor", "bottomcolor", "trim", "pattern", "patterncolor", "shoes", "shoecolor", "glasses", "glassescolor", "hat", "hatcolor", "shape", "freckles", "stubble", "blush")
+NUM = ("gender", "age", "height", "weight", "muscle", "proportions", "brows", "freckles", "stubble", "blush")
 CROWD = [("girl", dict(topcolor="crimson", hair="ponytail", haircolor="lightbrown", skin="fair")), ("boy", dict(topcolor="orange", bottomcolor="denim", hair="afro", skin="dark", race="african")), ("woman", dict(outfit="girl_tee_jeans", topcolor="teal", hair="bun", skin="tan", age=41)), ("man", dict(outfit="jacket_jeans", hair="short", skin="brown", race="indian")),
          ("boy", dict(top="polo", topcolor="sky", bottomcolor="navy", bottom="slacks", hair="side", skin="asian", race="asian", haircolor="black")), ("girl", dict(topcolor="lavender", bottomcolor="charcoal", hair="bangs", skin="light", haircolor="darkbrown")), ("woman", dict(skin="dark", race="african", hair="curls", haircolor="black", age=45)), ("man", dict(outfit="stripes_jeans", hair="crew", skin="fair", age=52))]
 

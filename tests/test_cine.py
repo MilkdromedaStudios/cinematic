@@ -57,6 +57,26 @@ class Sound(unittest.TestCase):
             p = os.path.join(d, "a.wav"); audio.mix(s, p)
             with wave.open(p) as w: self.assertAlmostEqual(w.getnframes()/w.getframerate(), s[0]["spec"]["dur"], places=2)
 
+class Motion(unittest.TestCase):
+    def test_lips_always_close_for_p_b_m_and_f_v(self):
+        sys.path.insert(0, str(ROOT/"cine"/"blender")); import lips
+        vis = [(.05+.07*i, v, .8, .07) for i, v in enumerate((21, 2, 18, 1, 21, 9, 21, 7, 18, 11, 21, 8, 14, 21))]; T = lips.track(vis, [.2]*60, 1.0)
+        for t, v, _, _ in vis:
+            if v in (18, 21): self.assertGreater(max(lips.at(T, k/24)[2] for k in range(int(t*24)-1, int(t*24)+2)), .85, (t, v))      # even at 24 frames a second and very fast speech
+        self.assertGreater(lips.at(T, vis[1][0]-lips.LEAD)[1], .2); self.assertEqual(lips.at(T, 9)[1], 0); self.assertLess(T["shapes"].max(), 1.3)
+    def test_options(self):
+        self.assertEqual(plan.plan("cast a = girl freckles=.5\nscene street night wet=yes\nset a 0,0 idle=0\nshot ms a\nwait 1", tts=False).shots[0]["spec"]["actors"]["a"]["start"]["idle"], 0); self.assertEqual(P("prop q ball 1,2,.5\nshot ms a\nwait 1").shots[0]["spec"]["props"]["q"]["start"]["pos"][:2], [1, 2])
+        with self.assertRaises(lang.SceneError): P("scene street wet=maybe")
+    def test_thrown_things_fly_and_knock_others_over(self):
+        code = """import sys; sys.path[:0] = [r'%s', r'%s']
+import kit, fx, tempfile, os
+sc = kit.fresh(); f = kit.box('floor', (20, 20, .2), (0, 0, -.1), kit.mat('f'), bev=0); a, b, c = (kit.empty(n, p) for n, p in (('a', (-1.5, 0, .3)), ('b', (0, 0, 0)), ('c', (0, 3, 0))))
+for r, s in ((a, .2), (b, .3), (c, .3)): kit.box(r.name+'x', (s, s, s), (0, 0, s/2), kit.mat('m'), r, bev=0)
+r = fx.simulate(sc, [('a', a, .2, (6, 0, 1)), ('b', b, .2, None), ('c', c, .2, None)], [f], [], 1.5, 24, os.path.join(tempfile.mkdtemp(), 'p.npz')); print('MOVED', *(round(float(abs(r[k][:, 0]-r[k][0, 0]).max()), 2) for k in 'abc'))""" % (ROOT/"cine"/"blender", ROOT)
+        r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+        if "No module named 'bpy'" in r.stderr: self.skipTest("needs Blender")
+        self.assertIn("MOVED", r.stdout, r.stderr[-800:]); a, b, c = map(float, r.stdout.split("MOVED")[1].split()[:3]); self.assertGreater(a, .9); self.assertGreater(b, .1); self.assertLess(c, .01)
+
 @unittest.skipUnless(os.environ.get("CINE_SMOKE"), "set CINE_SMOKE=1 to render")
 class Render(unittest.TestCase):
     def cine(self, *a, **k): return subprocess.run([sys.executable, "-m", "cine", *map(str, a)], cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=1500, env=dict(os.environ, PYTHONUTF8="1"), **k)

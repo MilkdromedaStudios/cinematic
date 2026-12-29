@@ -51,7 +51,7 @@ class Engine:
         ensure(); s.film, s.S, s.out, s.log, s.keep, s.board, s.srt, s.sound = film, S, pathlib.Path(out), log, keep, board, srt, sound; s.shots = [x for i, x in enumerate(film.shots, 1) if not only or i in only]; s.dir = WORK/slug(film.movie["title"]); s.q = queue.Queue(); s.enc = encoder; s.bloom = bloom; s.workers = []; s.errors = {}
         s.vis = {k: S[k] for k in ("res", "spp", "engine", "tex", "subdiv", "blur", "bounces", "detail", "fmt", "step", "quality")}
         for x in s.shots:
-            x["h"] = h(RENDER_REV, _src_rev(), x["spec"], s.vis, board); x["dir"] = s.dir/"shots"/x["h"]; n = x["spec"]["n"]; x["frames"] = sorted({min(n-1, int(n*(.45 if board == 1 else .04+.92*i/(board-1)))) for i in range(board)}) if board else list(range(math.ceil(n/S["step"]))); x["grade"] = dict(look=x["post"]["look"], bloom=bloom, grain=0 if S["quality"] in ("draft",) else 1, sharp=S["quality"] in ("draft", "preview", "low"))
+            x["h"] = h(RENDER_REV, _src_rev(), x["spec"], s.vis, board); x["dir"] = s.dir/"shots"/x["h"]; n = x["spec"]["n"]; x["frames"] = sorted({min(n-1, int(n*(.45 if board == 1 else .04+.92*i/(board-1)))) for i in range(board)}) if board else list(range(math.ceil(n/S["step"]))); x["grade"] = dict(look=x["post"]["look"], bloom=bloom, grain=0 if S["quality"] in ("draft", "preview", "low") else 1, calm=2 if S["spp"] < 24 else 1 if S["spp"] < 100 else 0, tween=S["step"] > 1 and not board, sharp=S["quality"] in ("draft", "preview", "low"))
             x["seg"] = s.dir/"segments"/(h(x["h"], x["post"], x["grade"], S["crf"], S["res"], 5)+".mp4"); x["ext"] = ".jpg" if S["fmt"] == "JPEG" else ".png"
     def have(s, x): return {i for i in x["frames"] if (x["dir"]/("f%05d%s" % (i, x["ext"]))).exists()}
 
@@ -192,7 +192,7 @@ def _vram_ok(S):
 _rev = []
 def _src_rev():
     """fingerprint of the drawing code: editing the engine re-renders, editing the CLI does not"""
-    if not _rev: d = pathlib.Path(__file__).parent; _rev.append(h(*[hashlib.sha1((d/"blender"/f).read_bytes().replace(b"\r", b"")).hexdigest() for f in ("kit.py", "chars.py", "anim.py", "props.py", "envs.py", "fx.py", "camera.py")]+[hashlib.sha1((d/"sets.py").read_bytes().replace(b"\r", b"")).hexdigest()]))
+    if not _rev: d = pathlib.Path(__file__).parent; _rev.append(h(*[hashlib.sha1((d/"blender"/f).read_bytes().replace(b"\r", b"")).hexdigest() for f in ("kit.py", "chars.py", "anim.py", "props.py", "envs.py", "fx.py", "camera.py", "lips.py", "body.py", "skin.py", "strands.py", "shine.py")]+[hashlib.sha1((d/"sets.py").read_bytes().replace(b"\r", b"")).hexdigest()]))
     return _rev[0]
 
 def make(text, src="scene code", base=".", out=None, log=None, quality=None, engine="auto", device="auto", res=None, fps=None, samples=None, workers=None, threads=None, step=None, only=None, board=False, encoder="auto", keep=False, sound=True, fresh=False):
@@ -201,5 +201,5 @@ def make(text, src="scene code", base=".", out=None, log=None, quality=None, eng
     if board: q = quality or "low"
     S = hw.settings(H, q, m.get("engine", "auto") if engine == "auto" else engine, device, res or (None if quality in ("draft", "preview") else m.get("res")), samples or m.get("samples"), workers, threads, 1 if board else step); D = sum(x["spec"]["dur"] for x in film.shots)
     if board: S.update(blur=False); board and not res and S.update(res=[640, 360])
-    ext = ".jpg" if board else ".mp4"; out = pathlib.Path(out or f"out/{slug(m['title'])}{'-board' if board else '' if S['quality'] in ('high', 'ultra', 'medium') else '-'+S['quality']}{ext}"); log.say(f"{m['title']}: {len(film.shots)} shots, {hms(D)} | {S['quality']} {S['res'][0]}x{S['res'][1]} {m['fps'] if not fps else fps:g} fps, {S['spp']} samples, {S['engine']} on {'CPU' if H['backend'] == 'CPU' or device == 'cpu' else H['backend']}, up to {S['workers']} worker{'s' if S['workers'] > 1 else ''}")
+    ext = ".jpg" if board else ".mp4"; out = pathlib.Path(out or f"out/{slug(m['title'])}{'-board' if board else '' if S['quality'] in ('rtx', 'high', 'ultra', 'medium') else '-'+S['quality']}{ext}"); log.say(f"{m['title']}: {len(film.shots)} shots, {hms(D)} | {S['quality']} {S['res'][0]}x{S['res'][1]} {m['fps'] if not fps else fps:g} fps, {S['spp']} samples, {S['engine']} on {'CPU' if H['backend'] == 'CPU' or device == 'cpu' else H['backend']}, up to {S['workers']} worker{'s' if S['workers'] > 1 else ''}")
     E = Engine(film, S, out, log, keep, only, board, encoder, sound=sound); fresh and _rm(E.dir); E.prepare(); E.render(); r = E.sheet() if board else E.assemble(); log.say(f"  wrote {', '.join(map(str, r)) if board else r}  ({hms(time.time()-t)}, {(pathlib.Path(r[0] if board else r).stat().st_size)/1e6:.1f} MB)"); E.workers = []; return r[0] if board else r, E

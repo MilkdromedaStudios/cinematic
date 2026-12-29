@@ -23,7 +23,7 @@ def sky(tod, inside=False):
 
 def room(x0, y0, x1, y1, h, wall, floor, ceil=None, windows=(), doors=(), trim=None, skirt=True, wains=None):
     """windows/doors: (side n|s|e|w, centre, width, sill, height); returns window descriptions"""
-    T = .12; trim = trim or mat("trim", (.78, .76, .71), .5); box("floor", (x1-x0+.4, y1-y0+.4, .1), ((x0+x1)/2, (y0+y1)/2, -.05), floor, bev=0); box("ceil", (x1-x0+.4, y1-y0+.4, .1), ((x0+x1)/2, (y0+y1)/2, h+.05), ceil or mat("ceil", (.72, .71, .68), .9), bev=0); out = []
+    T = .12; trim = trim or mat("trim", (.78, .76, .71), .5); box("floor", (x1-x0+.4, y1-y0+.4, .1), ((x0+x1)/2, (y0+y1)/2, -.05), floor, bev=0); box("ceil", (x1-x0+.4, y1-y0+.4, .1), ((x0+x1)/2, (y0+y1)/2, h+.05), ceil or surf("white_plaster_02", 2.8, paint=(.72, .71, .68), rv=.8, depth=.003), bev=0); out = []
     for s in "nsew":
         ns = s in "ns"; a0, a1 = (x0, x1) if ns else (y0, y1); at = dict(n=y1+T/2, s=y0-T/2, e=x1+T/2, w=x0-T/2)[s]; hs = sorted([(c-w/2, c+w/2, z, z+hh, "win") for q, c, w, z, hh in windows if q == s]+[(c-w/2, c+w/2, 0, hh, "door") for q, c, w, _, hh in doors if q == s])
         P = lambda a, b, z0, z1, m, t=T, off=0, bev=0: b-a > .005 and z1-z0 > .005 and box("wall", (b-a, t, z1-z0) if ns else (t, b-a, z1-z0), ((a+b)/2, at+off, (z0+z1)/2) if ns else (at+off, (a+b)/2, (z0+z1)/2), m, bev=bev)
@@ -38,7 +38,7 @@ def room(x0, y0, x1, y1, h, wall, floor, ceil=None, windows=(), doors=(), trim=N
                 if kind == "door" and f0 < 0: f0 = 0
                 P(e0, e1, f0, f1, trim, T+.05, 0, .004)
             if kind == "win":
-                P((a+b)/2-.015, (a+b)/2+.015, z0, z1, trim, .04); P(a, b, (z0+z1)/2-.015, (z0+z1)/2+.015, trim, .04); out.append((s, (a+b)/2, b-a, z0, z1, at)); g = mat("wglass", (.9, .95, 1), .02, alpha=.08); P(a, b, z0, z1, g, .006)
+                P((a+b)/2-.015, (a+b)/2+.015, z0, z1, trim, .04); P(a, b, (z0+z1)/2-.015, (z0+z1)/2+.015, trim, .04); out.append((s, (a+b)/2, b-a, z0, z1, at)); g = kit.clear("wglass", 1.5, .006, (.93, .97, .96)); P(a, b, z0, z1, g, .006)
             else:
                 P(a+.01, b-.01, .01, z1, surf("dark_wood", 1.2, (.22, .12, .06)) if not C.kw.get("whitedoor") else trim, .045, -inn*.02); kn = ((b-.09), at+inn*.05) if ns else (at+inn*.05, b-.09); ball("knob", .028, (*kn, 1.0), mat("brass", "brass", .3, 1))
             q = b
@@ -71,7 +71,7 @@ def extra_props(lst):
 # ---------------------------------------------------------------- interiors
 def studio(): sky("day"); c = mat("cyc", C.kw.get("color", (.35, .36, .38)), .9); floor_quad("f", -30, -30, 30, 30, c)
 def gym():
-    h = 7; w = mat("block", (.62, .60, .52), .8, bump=.25, bscale=30); room(-14, -9.5, 14, 7.2, h, w, surf("laminate_floor_02", 3.2, (.55, .36, .18), coat=.55, rv=.3), mat("gceil", (.22, .23, .25), .9), doors=[("w", 5, 2, 0, 2.2)], wains=mat("wain", (.05, .10, .22), .6, coat=.3)); lines = mat("court", (.75, .75, .72), .4, coat=.4)
+    h = 7; w = surf("concrete_block_wall", 2.0, paint=(.62, .60, .52), rv=.8, depth=.008); room(-14, -9.5, 14, 7.2, h, w, surf("laminate_floor_02", 3.2, (.55, .36, .18), coat=.55, rv=.3), mat("gceil", (.22, .23, .25), .9), doors=[("w", 5, 2, 0, 2.2)], wains=mat("wain", (.05, .10, .22), .6, coat=.3)); lines = mat("court", (.75, .75, .72), .4, coat=.4)
     for x in (-9, 9): floor_quad("ln", x-.03, -9.5, x+.03, 7.2, lines, .002)
     floor_quad("ln", -14, -1.03, 14, -.97, lines, .002); torus("circle", 1.8, .03, (0, -1, .001), mat("court2", (.05, .10, .30), .4), rot=(0, 0, 0)).scale.z = .05
     for x in (-9.5, -4.7, 0, 4.7, 9.5):
@@ -91,7 +91,7 @@ def bleachers_unit(x, y, rot, n=6, L=7):
     e = empty("bl", (x, y, 0)); e.rotation_euler.z = R(rot); w = surf("oak_wood_planks", 1.4, (.5, .33, .18)); st = mat("legs", (.25, .25, .27), .4, .9)
     for i in range(n): box("seat", (L, .28, .04), (0, i*.62, .42+i*.36), w, e); box("foot", (L, .30, .03), (0, i*.62-.33, .12+i*.36), w, e); [box("sup", (.05, .05, .42+i*.36), (a, i*.62, (.42+i*.36)/2), st, e, 0) for a in (-L*.48, -L*.24, 0, L*.24, L*.48)]
 def bleachers():
-    h = 5; room(-6, -5, 6, 4.4, h, mat("block", (.40, .39, .34), .8, bump=.25, bscale=30), surf("laminate_floor_02", 3.2, (.55, .36, .18), rv=.35), mat("gceil", (.12, .12, .13), .9)); w = surf("oak_wood_planks", 1.4, (.5, .33, .18)); st = mat("legs", (.2, .2, .22), .4, .9)
+    h = 5; room(-6, -5, 6, 4.4, h, surf("concrete_block_wall", 2.0, paint=(.40, .39, .34), rv=.8, depth=.008), surf("laminate_floor_02", 3.2, (.55, .36, .18), rv=.35), mat("gceil", (.12, .12, .13), .9)); w = surf("oak_wood_planks", 1.4, (.5, .33, .18)); st = mat("legs", (.2, .2, .22), .4, .9)
     for i in range(5): z = 3.5-i*.36; y = 3.2-i*.62; box("seat", (11, .28, .04), (0, y, z), w); box("foot", (11, .30, .03), (0, y-.33, z-.3), w); [box("sup", (.06, .06, z), (a, y, z/2), st, bev=0) for a in (-5, -2.9, 2.9, 5)]
     for a in (-5, 5): tube("brace", [(a, 3.2, .1), (a, -1, 3.2)], .02, st, smooth=False)
     for i in range(5): light("AREA", (0, 3.35-i*.62, 3.62-i*.36), 24, kelvin(4000), 9, (0, 1.2-i*.62, 0), size_y=.12, name="slats")
@@ -127,7 +127,7 @@ def library():
     for x in (-3.8, -2.35, -.9, .55, 2.0): model("wooden_bookshelf_worn", (x, 3.85, 0), 0); [shelf_of_books(x, 3.7, z, 1.15, 0, rng=rng) for z in (.42, .80, 1.18, 1.56)]
     model("dining_table", (0, .1, 0), 0, .9); [model("dining_chair_02", (x, y, 0), r) for x, y, r in ((-.6, 1.0, 0), (.6, 1.0, 0), (-.6, -.8, 180), (.6, -.8, 180))]; extra_props([("binder", (-.4, .2, .79), 10, {}), ("notebook", (.3, .1, .79), -20, {}), ("lamp", (.95, .35, .78), 160, {})])
 def kitchen():
-    h = 2.75; cab = surf("oak_wood_planks", 1.1, (.45, .28, .15)) if C.kw.get("style") != "white" else mat("cabw", (.75, .74, .70), .4); room(-3.5, -3.6, 3.5, 2.8, h, mat("kwall", C.kw.get("wall", (.70, .62, .44)), .85, bump=.1), surf("floor_tiles_06", 1.8, (.6, .5, .4), coat=.3, rv=.35), windows=[("n", -.9, 1.4, 1.1, 1.1)], doors=[("w", 1.4, .95, 0, 2.05), ("e", -2.4, .95, 0, 2.05)]); top = mat("counter", (.12, .11, .11), .2, coat=.5, noise=.4)
+    h = 2.75; cab = surf("oak_wood_planks", 1.1, (.45, .28, .15)) if C.kw.get("style") != "white" else mat("cabw", (.75, .74, .70), .4); room(-3.5, -3.6, 3.5, 2.8, h, surf("painted_plaster_wall", 2.4, paint=C.kw.get("wall", (.70, .62, .44)), rv=.8, depth=.004), surf("floor_tiles_06", 1.8, (.6, .5, .4), coat=.3, rv=.35), windows=[("n", -.9, 1.4, 1.1, 1.1)], doors=[("w", 1.4, .95, 0, 2.05), ("e", -2.4, .95, 0, 2.05)]); top = mat("counter", (.12, .11, .11), .2, coat=.5, noise=.4)
     for x, w in ((-1.6, 2.4), (.15, 1.0)): box("base", (w, .58, .86), (x, 2.48, .45), cab); box("ctop", (w+.02, .64, .04), (x, 2.46, .90), top); n = round(w/.5); [(box("kd", (w/n-.02, .02, .68), (x-w/2+(i+.5)*w/n, 2.18, .46), cab, bev=.008), cyl("kh", .012, .02, (x-w/2+(i+.5)*w/n+.15, 2.16, .72), mat("brass", "brass", .3, 1), axis="Y")) for i in range(n)]
     for x, w in ((-2.7, 1.5), (.55, 1.2), (2.3, 1.6)): box("upper", (w, .33, .7), (x, 2.62, 1.95), cab); n = round(w/.45); [box("ud", (w/n-.02, .02, .64), (x-w/2+(i+.5)*w/n, 2.445, 1.95), cab, bev=.008) for i in range(n)]
     model("electric_stove", (1.22, 2.42, 0), 0, 1.03); fr = mat("fridge", (.62, .72, .66), .25, coat=.6); box("fr", (.75, .68, 1.75), (2.75, 2.42, .9), fr, bev=.04); box("frd", (.72, .03, .02), (2.75, 2.075, 1.28), mat("slot", (.02, .02, .02), .8)); [tube("frh", [(2.44, 2.06, z), (2.42, 2.02, z+.05), (2.42, 2.02, z+.30), (2.44, 2.06, z+.35)], .011, mat("alu", "silver", .3, 1)) for z in (.85, 1.35)]
@@ -140,7 +140,7 @@ def bed(x, y, w=1.1, L=2.0, cover="teal", rot=0):
     e = empty("bed", (x, y, 0)); e.rotation_euler.z = R(rot); wd = surf("dark_wood", 1.2, (.2, .11, .06)); box("frame", (w+.06, L+.06, .24), (0, 0, .22), wd, e); box("headb", (w+.08, .05, .95), (0, L/2+.03, .48), wd, e, .02); o = box("mattress", (w, L, .20), (0, 0, .40), mat("sheet", (.80, .78, .74), .9), e, .06); q = box("quilt", (w+.10, L*.70, .14), (0, -L*.15, .455), mat("quilt"+str(cover), cover, .95, bump=.8, bscale=16, noise=.15, sheen=.3), e, .06); q.modifiers["b"].segments = 5
     p = box("pillow", (w*.62, .34, .13), (0, L*.38, .55), mat("sheet", (.80, .78, .74), .9), e, .06); p.modifiers["b"].segments = 5; return e
 def bedroom_m():
-    room(-2.9, -3.2, 2.9, 2.2, 2.65, mat("bwall", C.kw.get("wall", (.42, .56, .58)), .85, bump=.1), surf("laminate_floor_02", 2, (.5, .34, .2), rv=.45), windows=[("n", .15, 1.3, .95, 1.25)], doors=[("e", -1, .9, 0, 2.05)]); bed(-1.55, 1.05, 1.1, 2.0, "mustard"); model("painted_wooden_nightstand", (-.62, 1.75, 0), 0, .85); model("alarm_clock_01", (-.62, 1.62, .53), 0, 1.0)
+    room(-2.9, -3.2, 2.9, 2.2, 2.65, surf("painted_plaster_wall", 2.4, paint=C.kw.get("wall", (.42, .56, .58)), rv=.8, depth=.004), surf("laminate_floor_02", 2, (.5, .34, .2), rv=.45), windows=[("n", .15, 1.3, .95, 1.25)], doors=[("e", -1, .9, 0, 2.05)]); bed(-1.55, 1.05, 1.1, 2.0, "mustard"); model("painted_wooden_nightstand", (-.62, 1.75, 0), 0, .85); model("alarm_clock_01", (-.62, 1.62, .53), 0, 1.0)
     model("wooden_table_02", (1.55, 1.72, 0), 0, .92); model("dining_chair_02", (1.55, 1.12, 0), 180, .92); extra_props([("lamp", (2.0, 1.85, .73), 20, dict(power=22)), ("notebook", (1.45, 1.6, .73), 8, dict(color="crimson")), ("pencil", (1.62, 1.6, .73), 40, {}), ("microscope", (1.1, 1.8, .73), -20, dict(scale=.9)), ("ribbon", (2.86, .9, 1.55), -90, {})]); model("wooden_display_shelves_01", (2.62, .35, 0), -90, .95); shelf_of_books(2.62, .35, .86, .8, -90, rng=random.Random(5)); shelf_of_books(2.62, .35, .45, .8, -90, rng=random.Random(6))
     for i, (t, c, k) in enumerate((("9.5|OR|NOTHING", "cream", "crimson"), ("PLATES", "sky", "navy"), ("TO DO|win", "white", "charcoal"))): extra_props([("poster", (-2.86, .9-i*.95, 1.6), 90, dict(text=t, color=c, ink=k, w=.6, h=.8, size=.10))])
     for i in range(4): extra_props([("ribbon", (-2.25+i*.24, 2.17, 1.45), 0, dict(color=["blue", "blue", "crimson", "blue"][i]))])
@@ -179,7 +179,7 @@ def garage():
     for x in (-2.3, -1.1, 1.4): model("steel_frame_shelves_01", (x, 2.55, 0), 0, 1.0)
     rng = random.Random(4); [extra_props([(rng.choice(["box", "crate_plastic", "toolbox", "suitcase", "box", "radio"]), (x+dx, 2.5, z), rng.uniform(-12, 12), dict(scale=.8))]) for x in (-2.3, -1.1, 1.4) for z in (.12, .62, 1.12, 1.62) for dx in (-.25, .27) if rng.random() < .85]; extra_props([("bike", (-2.6, .4, 0), 80, dict(color="teal")), ("ladder", (2.95, 1.2, 0), 80, {}), ("ball", (2.6, .3, 0), 0, {}), ("trashbag", (2.7, 2.2, 0), 0, {})]); model("wooden_table_02", (.1, 2.4, 0), 0)
 def diner():
-    room(-4.2, -3.2, 4.2, 2.9, 2.9, surf("painted_plaster_wall", 2.4, (.66, .60, .45)), mat("check", (.5, .5, .48), .2, coat=.6) if False else surf("floor_tiles_06", 1.6, (.6, .58, .5), coat=.5, rv=.25), windows=[("n", -2.3, 2.0, .95, 1.4), ("n", .0, 2.0, .95, 1.4), ("n", 2.3, 2.0, .95, 1.4)], doors=[("e", -1.5, .95, 0, 2.1)], wains=mat("wainr", (.42, .04, .04), .3, coat=.6)); v = mat("vinyl", (.45, .03, .03), .3, coat=.5, bump=.1)
+    room(-4.2, -3.2, 4.2, 2.9, 2.9, surf("painted_plaster_wall", 2.4, (.66, .60, .45)), mat("check", (.5, .5, .48), .2, coat=.6) if False else surf("floor_tiles_06", 1.6, (.6, .58, .5), coat=.5, rv=.25), windows=[("n", -2.3, 2.0, .95, 1.4), ("n", .0, 2.0, .95, 1.4), ("n", 2.3, 2.0, .95, 1.4)], doors=[("e", -1.5, .95, 0, 2.1)], wains=mat("wainr", (.42, .04, .04), .3, coat=.6)); v = surf("fabric_leather_01", .9, paint=(.45, .03, .03), rv=.35, coat=.35)
     for x in (-2.4, 0, 2.4):
         t = box("tt", (.80, 1.25, .04), (x, 1.85, .74), mat("formica", (.75, .73, .68), .2, coat=.5)); cyl("tp", .04, .72, (x, 1.7, .36), mat("chrome", "silver", .12, 1))
         for s in (-1, 1): box("seat", (.52, 1.25, .42), (x+s*.78, 1.95, .24), v, bev=.04); box("back", (.14, 1.25, .75), (x+s*1.0, 1.95, .75), v, bev=.05)

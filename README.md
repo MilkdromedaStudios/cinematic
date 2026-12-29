@@ -42,7 +42,7 @@ Write `cine` on Windows and `./cine.sh` on Linux.
 | `cine join a.mp4 b.mp4 -o film.mp4` | Joins finished parts without re-encoding. |
 | `cine clean` | Deletes work files. Add `--all` to drop cached characters and sets too. |
 
-Useful options for `render`: `-q draft|preview|low|medium|high|ultra`, `--res 1920x1080`, `--fps 24`, `--samples 64`, `--shots 3-7`, `--device cpu`, `--workers 2`, `--engine eevee`, `--encoder cpu`, `-o name.mp4`.
+Useful options for `render`: `-q draft|preview|low|medium|rtx|high|ultra`, `--res 1920x1080`, `--fps 24`, `--samples 64`, `--shots 3-7`, `--device cpu`, `--workers 2`, `--engine eevee`, `--encoder cpu`, `-o name.mp4`.
 
 **Stop whenever you like.** Press Ctrl+C or switch the computer off, then run the same command again. Finished frames are kept, and only shots whose code changed are rendered again.
 
@@ -69,6 +69,14 @@ music tense vol=.7
 - **set** places people between shots. Give a position (`x,y`), a named mark, a seat, or a name plus an offset (`table+0.5,0`).
 - **prop** kinds are listed by `cine list props`. `ph:NAME` uses any [Poly Haven](https://polyhaven.com/models) model and `file:model.glb` uses your own.
 
+### Living people
+
+Everyone breathes, shifts their weight, glances about, fidgets and nods along to whoever is speaking. Bodies have mass: they lean into a run, rock when they stop, give at the knees on landing, and their arms and loose hair swing. Things that hit someone make them flinch.
+
+- `set maya sit1 idle=0` keeps someone perfectly still; `idle=2` makes them restless. Fear, anger and tears add trembling by themselves.
+- `cast theo = boy freckles=.6 blush=1.2`, and `stubble=.8` for a man, change the skin.
+- `scene street night wet=yes` soaks the ground and leaves puddles that mirror the lights. `fx rain` does this by itself; `wet=no` prevents it.
+
 ### Shots
 
 ```
@@ -94,7 +102,8 @@ theo (whisper, vo): I know.          # vo = voice-over, also: overlap, phone, ra
 theo walk door                       # walk run sneak sprint, to a mark, person or x,y
 maya point volcano ;; theo nod
 theo take mug ;; theo give mug to maya
-ball drop                            # physics
+ball drop                            # physics: it bounces off people and knocks things over
+ball throw vel=5,0,2                 # metres per second: right, away, up
 fx eruption at=volcano
 sfx bell
 wait 1.5
@@ -122,9 +131,11 @@ Shots render in parallel. `cine` starts one Blender process, measures the memory
 
 A graphics card makes a very large difference. On a processor alone, use `preview` or `low`.
 
+Every picture is ray traced: reflections, soft shadows, light bouncing off walls, light under the skin, single strands of hair. `-q rtx` is made for graphics cards with ray-tracing hardware (NVIDIA RTX through OptiX, AMD, Intel Arc and Apple have their own) and is chosen by itself on RTX cards: 1080p with all reflections and fewer samples than `high`.
+
 ## Good to know
 
-- Characters are realistic in build and movement but still look computer-generated, and voices are synthetic.
+- Characters have real strands of hair, pores and wet eyes, but up close they still look computer-generated. Clothes follow the body and do not flap. Voices are synthetic.
 - `prop clock timeclock time=11:51 at=0,2,2.3` hangs a wall clock that shows the time you give it.
 - Add `held=yes` to `reach` or `touch` when the hand is already there as the shot begins, so cuts match.
 - `import` gives you a rough cut: people stand, turn and talk with sensible camera angles. Descriptions of action are left as comments for you to stage. Put `# hand-made` in a scene file once you have staged it yourself, and importing the screenplay again will leave that file alone. Try it with `examples/lemonade.fountain`.

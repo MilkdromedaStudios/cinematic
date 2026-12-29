@@ -46,9 +46,12 @@ def needs(shots, tex=1024):
         if k == "hdri": out.add((a, k, "2k"))
         elif k in ("model", "tex"): out.add((a, k, r))
     return out, {a for a, k in u if k == "loop"}-known
+FABRIC = ("cotton_jersey", "denim_fabric", "poly_wool_herringbone")      # weave of the clothes
 PACKS = ("system", "shirts01", "pants01", "hair01", "glasses01", "suits01", "faceunits01", "visemes01")
 def fetch(shots, tex, chars=True):
     if chars:
         dl.mpfb(); import concurrent.futures as cf
         with cf.ThreadPoolExecutor(3) as ex: list(ex.map(dl.pack, PACKS))
-    n, loose = needs(shots, tex); return dl.many([x for x in n if x[0]])
+    n, loose = needs(shots, tex)
+    if chars: n |= {(a, "tex", "1k") for a in FABRIC}
+    return dl.many([x for x in n if x[0]])

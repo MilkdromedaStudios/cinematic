@@ -5,11 +5,12 @@ HERE = os.path.dirname(os.path.abspath(__file__)); sys.path[:0] = [HERE, os.path
 import bpy
 import numpy as np
 from mathutils import Vector as V, Matrix, Quaternion
-import kit, chars, envs, props, anim, fx, camera
+from bpy_extras.object_utils import world_to_camera_view
+import kit, chars, envs, props, anim, body, fx, camera, shine
 from kit import R, rgb, light, link, empty
 from cine.config import CACHE
 from cine.sets import SETS
-ENV_REV = 13
+ENV_REV = 16
 def say(kind, **k): print("@@"+json.dumps(dict(k=kind, **k)), flush=True)
 
 # ---------------------------------------------------------------- devices and engines
@@ -28,6 +29,9 @@ def device(want, only=None):
         if d:
             if only is not None: d = d[only:only+1] or d
             for x in pr.devices: x.use = x in d
+            for k, v in dict(use_hiprt=True, use_oneapirt=True, metalrt="AUTO").items():      # ray-tracing cores of AMD, Intel and Apple; OptiX always uses NVIDIA's
+                try: setattr(pr, k, v)
+                except (AttributeError, TypeError): pass
             return b, [x.name for x in d]
     try: pr.compute_device_type = "NONE"
     except TypeError: pass
@@ -41,14 +45,15 @@ def setup(sc, S):
     r.use_motion_blur = S["blur"]; r.motion_blur_shutter = .45; r.film_transparent = False; r.use_high_quality_normals = False
     if S["engine"] == "eevee":
         r.engine = "BLENDER_EEVEE"; e = sc.eevee; e.taa_render_samples = S["spp"]
-        for a, v in dict(use_raytracing=S["quality"] in ("medium", "high", "ultra"), use_shadows=True, shadow_ray_count=1, shadow_step_count=4, use_volumetric_shadows=False, use_gtao=True).items(): hasattr(e, a) and setattr(e, a, v)
+        for a, v in dict(use_raytracing=S["quality"] in ("medium", "rtx", "high", "ultra"), use_shadows=True, shadow_ray_count=1, shadow_step_count=4, use_volumetric_shadows=False, use_gtao=True).items(): hasattr(e, a) and setattr(e, a, v)
     else:
-        r.engine = "CYCLES"; c = sc.cycles; c.device = "GPU" if S["backend"] != "CPU" else "CPU"; c.samples = S["spp"]; c.use_adaptive_sampling = S["spp"] >= 16; c.adaptive_threshold = .02 if S["quality"] in ("high", "ultra") else .05; c.adaptive_min_samples = 0
-        c.use_denoising = True; c.denoiser = "OPENIMAGEDENOISE"
-        for a, v in dict(denoising_use_gpu=S["backend"] != "CPU", denoising_prefilter="FAST", denoising_quality="BALANCED" if S["quality"] in ("high", "ultra") else "FAST").items():
+        r.engine = "CYCLES"; c = sc.cycles; c.device = "GPU" if S["backend"] != "CPU" else "CPU"; c.samples = S["spp"]; c.use_adaptive_sampling = S["spp"] >= 16; c.adaptive_threshold = .015 if S["quality"] in ("high", "ultra") else .03 if S["quality"] == "rtx" else .05; c.adaptive_min_samples = 0
+        c.use_denoising = True; c.denoiser = "OPENIMAGEDENOISE"; fine = S["quality"] in ("medium", "rtx", "high", "ultra")
+        sc.cycles_curves.shape = "THICK" if S["quality"] == "ultra" else "RIBBONS"; sc.cycles_curves.subdivisions = 2
+        for a, v in dict(denoising_use_gpu=S["backend"] != "CPU", denoising_prefilter="FAST" if S["quality"] in ("draft", "preview") else "ACCURATE", denoising_quality="FAST" if S["quality"] in ("draft", "preview") else "HIGH").items():
             try: setattr(c, a, v)
             except (AttributeError, TypeError): pass
-        b = S["bounces"]; c.max_bounces = b; c.diffuse_bounces = min(b, 3); c.glossy_bounces = min(b, 3); c.transmission_bounces = min(b+1, 6); c.transparent_max_bounces = 12 if b > 2 else 8; c.volume_bounces = 0; c.caustics_reflective = c.caustics_refractive = False; c.sample_clamp_indirect = 3; c.blur_glossy = 1; c.light_sampling_threshold = .02; c.seed = 1; c.use_animated_seed = True
+        b = S["bounces"]; c.max_bounces = b; c.diffuse_bounces = min(b, 3); c.glossy_bounces = min(b, 5); c.transmission_bounces = min(b+1, 6); c.transparent_max_bounces = 12 if b > 2 else 8; c.volume_bounces = 0; c.caustics_reflective = c.caustics_refractive = False; c.sample_clamp_indirect = 3; c.blur_glossy = .3 if fine else .8; c.light_sampling_threshold = .02; c.seed = 1; c.use_animated_seed = False      # a new noise pattern per frame is what makes low-sample films boil
         for a, v in dict(use_fast_gi=b <= 3, fast_gi_method="REPLACE", ao_bounces_render=2, use_light_tree=True, tile_size=2048).items():
             try: setattr(c, a, v)
             except (AttributeError, TypeError): pass
@@ -59,8 +64,8 @@ def setup(sc, S):
         try: v.look = lk; break
         except TypeError: pass
 
-def luminance(sc, S):
-    """mean log luminance of a thumbnail of the current camera view"""
+def luminance(sc, S, faces=()):
+    """mean log luminance of a thumbnail of the current camera view, its highlights, and the lit side of the brightest face (centre, radius)"""
     r = sc.render; old = (r.resolution_x, r.resolution_y, r.filepath, r.image_settings.file_format, r.use_motion_blur, r.image_settings.color_mode); r.resolution_x, r.resolution_y = 96, 54; r.use_motion_blur = False; p = os.path.join(bpy.app.tempdir or str(CACHE), f"probe_{os.getpid()}.hdr"); r.image_settings.file_format = "HDR"; r.filepath = p; spp = sc.cycles.samples if r.engine == "CYCLES" else sc.eevee.taa_render_samples
     if r.engine == "CYCLES": sc.cycles.samples = 12
     try:
@@ -69,11 +74,16 @@ def luminance(sc, S):
         r.resolution_x, r.resolution_y, r.filepath, r.image_settings.file_format, r.use_motion_blur, r.image_settings.color_mode = old
         if r.engine == "CYCLES": sc.cycles.samples = spp
         os.path.exists(p) and os.remove(p)
-    l = np.sort(a@np.array([.2126, .7152, .0722])); l = l[int(len(l)*.05):int(len(l)*.97)]; return float(np.exp(np.log(l+2e-4).mean())), float(l[int(len(l)*.90)])
+    l = a@np.array([.2126, .7152, .0722]); P = l.reshape(54, 96); Y, X = np.mgrid[:54, :96]; F = 0
+    for c, rad in faces:
+        u, v, z = world_to_camera_view(sc, sc.camera, V(c)); w = world_to_camera_view(sc, sc.camera, V(c)+sc.camera.matrix_world.to_3x3()@V((rad, 0, 0))).x-u
+        if z > .05: q = P[(X+.5-u*96)**2+(Y+.5-v*54)**2 < (w*96)**2]; F = max(F, float(np.percentile(q, 75))) if len(q) >= 6 else F
+    l = np.sort(l); l = l[int(len(l)*.05):int(len(l)*.97)]; return float(np.exp(np.log(l+2e-4).mean())), float(l[int(len(l)*.90)]), F
 def target(env, tod, kw):
     """brightness of the finished picture (mean log luminance): lit rooms stay readable at night, sunlit exteriors keep their colour"""
     if SETS[env]["inside"]: return .15 if tod in ("night", "moonrise", "dusk", "evening") and env not in ("workshop", "bedroom_m", "bedroom_t") and kw.get("lights") != "off" else TARGET.get(tod, .14)
     return TARGET.get(tod, .14)*(.78 if tod in ("day", "morning") else 1)
+FACE = .36      # the sunlit side of a face keeps its colour instead of burning out
 TARGET = dict(day=.15, morning=.14, evening=.10, dusk=.08, night=.055, dawn=.095, overcast=.13, moonrise=.06)
 
 # ---------------------------------------------------------------- sets
@@ -175,6 +185,7 @@ def append_char(rec, sub, coll=None):
         if o.type == "MESH" and o.get("role") == "shoes": pass
     rig.hide_render = True; return rig, c
 
+FIXED = {"poster", "clock", "wallclock", "sign", "banner", "lamp", "chalkboard", "timeclock", "mirror", "ladder"}
 class Shot:
     def __init__(s, J, S):
         s.J, s.S = J, S; kit.TEX, kit.DETAIL = S["tex"], S["detail"]; p = env_path(J["set"]); p = p if os.path.exists(p) else bake_env(J["set"], S)
@@ -183,14 +194,19 @@ class Shot:
             for o in list(sc.objects):
                 if o.type == "LIGHT" and o.name.split(".")[0] in ("ceiling", "highbay", "pendant"): o.data.energy *= float(L.get("dim", 0.04))
         for n, a in J["actors"].items(): rig, c = append_char(a["rec"], S["subdiv"]); w.actors[n] = anim.Actor(n, rig, a, w)
+        for a in w.actors.values(): a.sim.idle = body.plan(a, J["dur"], [b for b in w.actors.values() if b is not a], a.live*a.kid)
         for n, q in J.get("props", {}).items(): r = props.build(q["kind"], q.get("kw", {}), n); w.props[n] = Prop(n, r, q, w)
         s.extras(J.get("extras", []))
         w.fx = fx.FX(J.get("fx", []), w, sc, J["dur"], J["fps"]); s.physics(); 
         for a in w.actors.values(): a.key(1, J["dur"]*.4, True, False)
         for q in w.props.values(): q.key(1, J["dur"]*.4, False)
-        bpy.context.view_layer.update(); s.cam = camera.Camera(J["cam"], w, sc, m["bounds"], m["inside"], J["dur"], S["res"][0]/S["res"][1]); s.cam.build(); s.cam.key(1, J["dur"]*.4, False); s.expose(ev0, L); s.lamps(L); sc.cycles.use_light_tree = sum(o.type == "LIGHT" and o.data.energy > 0 for o in sc.objects) > 9; s.done = set(); s.last = None
+        bpy.context.view_layer.update(); s.cam = camera.Camera(J["cam"], w, sc, m["bounds"], m["inside"], J["dur"], S["res"][0]/S["res"][1]); s.cam.build(); s.cam.key(1, J["dur"]*.4, False); s.detail(); shine.apply(sc, J, S); s.expose(ev0, L); s.lamps(L); sc.cycles.use_light_tree = sum(o.type == "LIGHT" and o.data.energy > 0 for o in sc.objects) > 9; s.done = set(); s.last = None
+    def detail(s):
+        """match the number of hairs to the largest size each head reaches in the picture"""
+        d = s.J["dur"]; h = s.S["res"][1]; ox = s.S["res"][0]/2/math.tan(s.cam.o.data.angle_x/2) if hasattr(s.cam.o.data, "angle_x") else h*2
+        for a in s.w.actors.values(): px = max(.24*ox/max(.15, (s.cam.at(d*x)[0]-a.head_pos(d*x)).length) for x in (0, .25, .5, .75, 1)); shine.lod(a.rig, px); shine.thin(a.rig, px*(1 if a.name in s.cam.sub or not s.cam.sub else .5))
     def extras(s, X):
-        T = {}
+        T = {}; s.crowd = []
         for i, e in enumerate(X):
             k = json.dumps([e["rec"], e["pose"], e.get("arms")], sort_keys=True)
             if k not in T:
@@ -199,7 +215,7 @@ class Shot:
                     if o.type == "MESH" and o.get("role") not in (None,): me = bpy.data.meshes.new_from_object(o.evaluated_get(dg), depsgraph=dg); me.transform(o.matrix_world); q = bpy.data.objects.new("xm", me); g.objects.link(q)
                 for o in list(c.objects): bpy.data.objects.remove(o)
                 bpy.data.collections.remove(c); T[k] = g
-            o = link(bpy.data.objects.new("extra", None)); o.instance_type = "COLLECTION"; o.instance_collection = T[k]; o.location = e["pos"]; o.rotation_euler.z = R(e["yaw"]); k_ = e.get("scale", 1); o.scale = (k_,)*3
+            o = link(bpy.data.objects.new("extra", None)); o.instance_type = "COLLECTION"; o.instance_collection = T[k]; o.location = e["pos"]; o.rotation_euler.z = R(e["yaw"]); k_ = e.get("scale", 1); o.scale = (k_,)*3; s.crowd.append((o, k_, len(s.crowd)))
     def physics(s):
         J = s.J; D = [(n, a) for n, q in J.get("props", {}).items() for a in q.get("acts", []) if a["k"] == "drop"]
         if not D: return
@@ -209,20 +225,44 @@ class Shot:
             p = s.w.props[n]
             for x in s.w.actors.values(): x.key(1, a["t0"], True, False)
             p.acts = [x for x in p.acts if x is not a]; p.key(1, a["t0"], False); p.acts = sorted(p.acts+[a], key=lambda x: x["t0"]); bpy.context.view_layer.update(); p.p_rel = p.root.location.copy(); p.q_rel = p.root.rotation_quaternion.copy(); B.append((n, p.root, a["t0"], a.get("vel", (0, 0, 0))))
-        c = sum((b[1].location for b in B), V((0, 0, 0)))/len(B); near = []; own = {o for b in B for o in b[1].children_recursive}; skip = {o for q in s.w.actors.values() for o in q.rig.children}
+        c = sum((b[1].location for b in B), V((0, 0, 0)))/len(B); near = []; loose = []; own_ = {n for n, _ in D}; own = {o for b in B for o in b[1].children_recursive}; skip = {o for q in s.w.actors.values() for o in q.rig.children}
         for o in sc.objects:
             if o.type != "MESH" or o in own or o in skip or o.get("veg") or o.hide_render or len(o.data.polygons) > 60000 or not o.data.polygons or o.name.startswith(("fx", "xm")): continue
             bb = [o.matrix_world@V(v) for v in o.bound_box]; lo = [min(p[i] for p in bb) for i in range(3)]; hi = [max(p[i] for p in bb) for i in range(3)]
             if all(lo[i]-2.2 < c[i] < hi[i]+2.2 for i in (0, 1)): near.append((sum(max(0, lo[i]-c[i], c[i]-hi[i]) for i in (0, 1)), len(near), o))
-        near.sort(key=lambda x: x[:2]); r = fx.simulate(sc, B, [x[2] for x in near[:70]], None, J["dur"]-t0+.5, J["fps"], os.path.join(J["dir"], "physics.npz"))
-        for n in r: s.w.props[n].sim = r[n]
+        # small things standing around are loose too: whatever is hit falls over
+        boxes = [kit.bounds(b[1]) for b in B]
+        for n, p in s.w.props.items():
+            if n in own_ or p.acts or p.spec["start"].get("hold") or p.spec["start"].get("hidden") or p.size > .75 or p.spec["kind"] in FIXED or (p.root.matrix_world.translation-c).length > 2.6: continue
+            p.key(1, t0, False); bpy.context.view_layer.update(); p.p_rel = p.root.location.copy(); p.q_rel = p.root.rotation_quaternion.copy(); lo, hi = kit.bounds(p.root)
+            if any(all(lo[i] < h_[i]-.004 and hi[i] > l_[i]+.004 for i in range(3)) for l_, h_ in boxes): continue      # pushed into each other by the script: leave it alone
+            boxes.append((lo, hi)); B.append((n, p.root, t0, None)); loose.append(n)
+        fixed = {o for n in loose for o in s.w.props[n].root.children_recursive}; near = [x for x in near if x[2] not in fixed]; hold = {a.get("actor") for n, _ in D for a in [s.w.props[n].spec["start"], *s.w.props[n].spec.get("acts", [])]}|{s.w.props[n].spec["start"].get("hold") for n, _ in D}
+        near.sort(key=lambda x: x[:2]); r = fx.simulate(sc, B, [x[2] for x in near[:70]], [(a, t0) for n, a in s.w.actors.items() if n not in hold and (a.head_pos(t0)-c).length < 7], J["dur"]-t0+.5, J["fps"], os.path.join(J["dir"], "physics.npz"))
+        for n in r:
+            if n in loose:
+                if np.abs(r[n][:, :3]-r[n][0, :3]).max() < .015: continue      # never touched
+                s.w.props[n].acts = [dict(k="drop", t0=t0)]
+            s.w.props[n].sim = r[n]
+        for n, p0 in [(n, r[n][:, :3]+r[n][:, 7:10]) for n in r if n not in loose]:      # whoever is hit feels it
+            v = np.diff(p0, axis=0)*48
+            for i in range(3, len(v)):
+                dv = v[i]-v[i-1]; m = float(np.linalg.norm(dv[:2]))
+                if m < 1.2: continue
+                for q, a in s.w.actors.items():
+                    t = t0+i/48; hd, ch = a.head_pos(t), a.chest_pos(t); c_ = V(p0[i])
+                    if q not in hold and min((hd-c_).length, (ch-c_).length, (ch-V((0, 0, .35*a.H/1.7))-c_).length) < .42: a.sim.blows.append((t, -dv[:2]*min(1.2, .5*s.w.props[n].size/.2)*(.16 if (hd-c_).length < .22 else .10), (hd-c_).length < .22)); a.hits.append(dict(k="hit", name="flinch", t0=t, dur=.9, amt=min(1, .12*m))); a.hits.sort(key=lambda x: x["t0"])
+        for a in s.w.actors.values():
+            if a.sim.blows: b = a.sim.blows; a.sim = body.Body(a); a.sim.blows = b
     def expose(s, ev0, L):
         f = os.path.join(s.J["dir"], "exposure.json")
         if os.path.exists(f): ev = json.load(open(f))["ev"]
         else:
             s.sc.view_settings.exposure = 0; ev = ev0
             if s.J["set"]["env"] not in ("space",):
-                lo, hi = luminance(s.sc, s.S); m = math.log2(target(s.J["set"]["env"], s.sc.get("tod", "day"), s.J["set"].get("kw", {}))/max(1e-5, lo)); near = s.cam.kind in ("insert", "ecu"); ev = ev0+max(-2.6 if near else -1.6, min(1.6, (.8 if near else .5)*(m-ev0))); ev = max(ev0-3.5, min(ev, math.log2(1.3/max(1e-4, hi))))      # keep highlights inside the picture
+                t = s.J["dur"]*.4; on = [s.w.actors[n] for n in s.cam.sub if n in s.w.actors]
+                for a in s.w.actors.values(): a.key(1, t, True, False)
+                bpy.context.view_layer.update(); lo, hi, face = luminance(s.sc, s.S, [(a.head_pos(t), .055) for a in on]); m = math.log2(target(s.J["set"]["env"], s.sc.get("tod", "day"), s.J["set"].get("kw", {}))/max(1e-5, lo)); near = s.cam.kind in ("insert", "ecu"); ev = ev0+max(-2.6 if near else -1.6, min(1.6, (.8 if near else .5)*(m-ev0))); ev = max(ev0-3.5, min(ev, math.log2(1.3/max(1e-4, hi)), math.log2(FACE/max(1e-4, face))))      # keep highlights inside the picture
             json.dump(dict(ev=ev), open(f+str(os.getpid()), "w")); os.replace(f+str(os.getpid()), f)
         s.ev = ev+float(L.get("exposure", 0)); s.sc.view_settings.exposure = s.ev
     def lamps(s, L):
@@ -245,6 +285,9 @@ class Shot:
             t = (x-1)/J["fps"]; first = s.last is None or not s.blur
             for a in s.w.actors.values(): a.key(x, t, first, s.blur)
             for p in s.w.props.values(): p.key(x, t, s.blur)
+            for o, k_, i in s.crowd:      # background people: weight from foot to foot, breath, a slow turn
+                z = o.get("yaw0", o.rotation_euler.z); o["yaw0"] = z; o.rotation_euler = (R(.9)*body.drift(t, 201+i*1.7), R(1.3)*body.drift(t, 301+i*1.7), z+R(5)*body.drift(t, 401+i*1.7)); o.scale.z = k_*(1+.0035*math.sin(t*1.7+i*2.1))
+                if s.blur: o.keyframe_insert("rotation_euler", frame=x); o.keyframe_insert("scale", frame=x)
             s.cam.key(x, t, s.blur); s.w.fx.key(x, t, s.cam.o, s.blur); s.done.add(x); s.last = x
         s.sc.frame_set(f)
     def render(s, idx, out):
