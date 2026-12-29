@@ -92,9 +92,9 @@ def bleachers_unit(x, y, rot, n=6, L=7):
     for i in range(n): box("seat", (L, .28, .04), (0, i*.62, .42+i*.36), w, e); box("foot", (L, .30, .03), (0, i*.62-.33, .12+i*.36), w, e); [box("sup", (.05, .05, .42+i*.36), (a, i*.62, (.42+i*.36)/2), st, e, 0) for a in (-L*.48, -L*.24, 0, L*.24, L*.48)]
 def bleachers():
     h = 5; room(-6, -5, 6, 4.4, h, mat("block", (.40, .39, .34), .8, bump=.25, bscale=30), surf("laminate_floor_02", 3.2, (.55, .36, .18), rv=.35), mat("gceil", (.12, .12, .13), .9)); w = surf("oak_wood_planks", 1.4, (.5, .33, .18)); st = mat("legs", (.2, .2, .22), .4, .9)
-    for i in range(8): z = 3.5-i*.36; y = 3.2-i*.62; box("seat", (11, .28, .04), (0, y, z), w); box("foot", (11, .30, .03), (0, y-.33, z-.3), w); [box("sup", (.06, .06, z), (a, y, z/2), st, bev=0) for a in (-5, -2.9, 2.9, 5)]
-    for a in (-5, -2.9, 2.9, 5): tube("brace", [(a, 3.2, .1), (a, -1, 3.2)], .02, st, smooth=False)
-    for i in range(7): light("AREA", (0, 3.35-i*.62, 3.62-i*.36), 24, kelvin(4000), 9, (0, 1.2-i*.62, 0), size_y=.12, name="slats")
+    for i in range(5): z = 3.5-i*.36; y = 3.2-i*.62; box("seat", (11, .28, .04), (0, y, z), w); box("foot", (11, .30, .03), (0, y-.33, z-.3), w); [box("sup", (.06, .06, z), (a, y, z/2), st, bev=0) for a in (-5, -2.9, 2.9, 5)]
+    for a in (-5, 5): tube("brace", [(a, 3.2, .1), (a, -1, 3.2)], .02, st, smooth=False)
+    for i in range(5): light("AREA", (0, 3.35-i*.62, 3.62-i*.36), 24, kelvin(4000), 9, (0, 1.2-i*.62, 0), size_y=.12, name="slats")
     extra_props([("box", (-3.6, 2.2, 0), 20, {}), ("ball", (3.4, 1.8, 0), 0, {}), ("wetfloor", (4.2, -.6, 0), 30, {}), ("box", (-3.9, 1.2, 0), -10, {})])
 def classroom():
     h = 3; room(-4.6, -4.6, 4.6, 4, h, surf("painted_plaster_wall", 2.5, (.72, .70, .60), tint=(1.0, .97, .86)), surf("linoleum_brown", 2, (.45, .38, .28), coat=.3, rv=.35), windows=[("w", -2.4, 1.5, .95, 1.5), ("w", -.2, 1.5, .95, 1.5), ("w", 2, 1.5, .95, 1.5)], doors=[("e", -3.2, .95, 0, 2.1)], wains=mat("wain2", (.30, .42, .40), .6))
@@ -171,7 +171,7 @@ def shop():
     pendant(1.3, 1.6, 1.95, 40, 2700, h); pendant(-1.3, 1.3, 2.0, 32, 2700, h); pendant(.2, -1.4, 2.1, 24, 2700, h); extra_props([("sign", (1.2, -3.72, 2.5), 180, dict(text="PRUITT CLOCK & RADIO", w=2.0, h=.3, size=.15, color="forest", ink="gold"))])
 def workshop():
     h = 2.7; rng = random.Random(33); room(-3.1, -3.2, 3.1, 2.1, h, surf("weathered_plank_siding", 2.4, (.34, .26, .19), tint=(.42, .34, .27)), surf("old_wood_floor", 2, (.25, .16, .09), tint=(.6, .55, .5))); top = surf("wood_table_worn", 1.4, (.36, .22, .12)); box("btop", (2.6, .78, .07), (0, 1.62, .84), top, bev=.01); st = surf("dark_wood", 1.2, (.2, .11, .06)); [box("bleg", (.10, .10, .8), (x, y, .4), st) for x in (-1.2, 1.2) for y in (1.3, 1.93)]; box("bshelf", (2.4, .6, .04), (0, 1.62, .25), st)
-    model("desk_lamp_arm_01", (.92, 1.86, .875), 200, .62); L = light("SPOT", (.42, 1.62, 1.62), float(C.kw.get("lamp", 34)), kelvin(2650), .04, (0, 1.42, .87), spot=95, name="benchlamp"); light("AREA", (-2.2, -1.5, 2.4), 2.5, kelvin(9000), 1.5, (0, 1, 1), name="moon")
+    model("desk_lamp_arm_01", (.92, 1.86, .875), 200, .62); L = light("SPOT", (.42, 1.62, 1.62), float(C.kw.get("lamp", 13)), kelvin(3000), .04, (0, 1.42, .87), spot=95, name="benchlamp"); light("AREA", (-2.2, -1.5, 2.4), 5, kelvin(9000), 1.5, (0, 1, 1), name="moon")
     extra_props([("vise", (-1.05, 1.42, .875), 25, dict(scale=.7)), ("clock", (-.72, 1.86, .875), 12, {}), ("alarm", (.60, 1.9, .875), -15, {}), ("screwdriver", (-.35, 1.72, .88), 0, {}), ("pliers", (.35, 1.75, .88), 0, {}), ("toolbox", (-.6, 1.6, .27), 10, {}), ("box", (.6, 1.6, .27), 0, dict(scale=.8)), ("notebook", (-.40, 1.42, .875), 15, dict(color="brown", text=" ")), ("pencil", (-.36, 1.30, .876), 20, {})]); clock_wall(-3.0, -.75, 2.07, 1.35, 2.4, rng, 0, 7); clock_wall(.8, 3.0, 2.07, 1.35, 2.4, rng, 0, 6); model("vintage_grandfather_clock_01", (-2.3, 1.8, 0), 0)
     e = frame_photo(0, 2.075, 1.62, .30, .22, col="sepia" if False else "tan"); person_shape(empty("ph1", (0, -.014, 0), e), -.05, -.04, .30, "mustard"); person_shape(empty("ph2", (0, -.014, 0), e), .05, -.04, .30, "forest")
 def garage():
@@ -199,13 +199,24 @@ def ground(x0, y0, x1, y1, m, amp=0, n=60, z=0, f=None):
     for i in range(n):
         for j in range(n): a = i*(n+1)+j; F.append((a, a+n+1, a+n+2, a+1))
     return mesh("ground", V, F, m, smooth=True)
+def _wood(q, c):
+    """tall streaks of light and dark that read as trunks and foliage out of focus"""
+    m = mat("tline%d" % q, c, .95); t = m.node_tree; b = kit.bsdf(m)
+    if not b.inputs["Base Color"].links:
+        N = t.nodes.new; L = t.links.new; tc = N("ShaderNodeTexCoord"); v = None
+        for k, (sc, lo, hi) in enumerate((((1.5, 1.5, .12), .35, .65), ((.7, .7, .9), .3, .7))):
+            mp = N("ShaderNodeMapping"); mp.inputs["Scale"].default_value = sc; L(tc.outputs["Object"], mp.inputs[0]); n = N("ShaderNodeTexNoise"); n.inputs["Detail"].default_value = 5; n.inputs["Scale"].default_value = 1; L(mp.outputs[0], n.inputs["Vector"]); r = N("ShaderNodeMapRange"); r.inputs[1].default_value = lo; r.inputs[2].default_value = hi; r.inputs[3].default_value = .15; r.inputs[4].default_value = 1.9; L(n.outputs[0], r.inputs[0]); x = N("ShaderNodeVectorMath"); x.operation = "SCALE"; x.inputs[0].default_value = c
+            if v: L(v, x.inputs[0])
+            L(r.outputs[0], x.inputs[3]); v = x.outputs[0]
+        L(v, b.inputs["Base Color"])
+    return m
 def treeline(r=34, h=7.5, z=0, seed=2):
     """distant wood that closes the horizon"""
     rng = random.Random(seed); from mathutils import noise
     for q, (rr, hh, c) in enumerate(((r, h, (.012, .017, .007)), (r*1.35, h*1.55, (.026, .034, .022)))):
         n = 420; V = []; F = []
         for i in range(n): a = 6.2832*i/n; k = hh*(.62+.30*abs(noise.noise(Vector((math.cos(a)*9, math.sin(a)*9, q*5))))+.22*noise.noise(Vector((math.cos(a)*40, math.sin(a)*40, q)))+.05*rng.random()); V += [(rr*math.cos(a), rr*math.sin(a), z-1), (rr*math.cos(a), rr*math.sin(a), z+k)]; j = (i+1) % n; F.append((2*i, 2*j, 2*j+1, 2*i+1))
-        mesh("treeline", V, F, mat("tline%d" % q, c, .95, noise=.55, bscale=.9))["veg"] = 1
+        mesh("treeline", V, F, _wood(q, c))["veg"] = 1
 
 def _src(a, want=None):
     r = model(a)
@@ -278,7 +289,7 @@ def crater_z(x, y): r = math.hypot(x, y); return -.62*(1-min(1, (r/1.35)**2)) if
 def clearing():
     sky(C.tod); treeline(30, 9); m = surf("forest_ground_04", 2.6, (.15, .12, .06), tint=(.50, .43, .33)); ground(-40, -40, 40, 40, m, z=-.03, n=16, f=lambda x, y: -.9 if math.hypot(x, y) < 5.5 else 0); ground(-7, -7, 7, 7, m, n=110, f=lambda x, y: crater_z(x, y)+(.02*math.sin(x*3+y*2)) if math.hypot(x, y) > .2 else crater_z(x, y)); burn = surf("brown_mud_leaves_01", 1.6, (.05, .035, .025), tint=(.35, .3, .28)); ground(-1.5, -1.5, 1.5, 1.5, burn, n=50, z=.012, f=lambda x, y: crater_z(x, y) if math.hypot(x, y) < 1.45 else -.5)
     keep = lambda x, y: math.hypot(x, y) > 5.2 and not (y < -3 and abs(x) < 3.2 and y > -10); _forest(keep, 11, 90, 6.2); model("dead_tree_trunk_02", (0, 3.4, -.1), -6, .85); grass([(-8, -6, 8, 8)], .7, (.7, 1.3), lambda x, y: math.hypot(x, y) < 2.6); rng = random.Random(3); plant("rock_09", [(r*math.cos(a), r*math.sin(a), crater_z(r*math.cos(a), r*math.sin(a))) for r, a in ((rng.uniform(1.0, 2.3), rng.uniform(0, 6.28)) for _ in range(36))], .8, 2.6, 2)
-    if C.kw.get("meteor", "yes") != "no": props_ = dict(size=.62, open=C.kw.get("open", ""), glow=float(C.kw.get("glow", 0))); extra_props([("meteor", (0, 0, -.62), 20, {k: v for k, v in props_.items() if v})])
+    if C.kw.get("meteor", "yes") not in ("no", "0", "off"): props_ = dict(size=.62, open=C.kw.get("open", ""), glow=float(C.kw.get("glow", 0))); extra_props([("meteor", (0, 0, -.62), 20, {k: v for k, v in props_.items() if v})])
 def street():
     sky(C.tod); pv = surf("concrete_pavement_02", 2.2, (.45, .44, .41)); floor_quad("side", -50, -.6, 50, 4.2, pv, .13); box("kerb", (100, .16, .13), (0, -.65, .065), pv); floor_quad("road", -60, -9, 60, -.7, surf("asphalt_02", 3, (.08, .08, .08), rv=.6), 0); floor_quad("side2", -50, -14, 50, -9, pv, .13); [floor_quad("dash", x, -4.86, x+1.6, -4.74, mat("paint", (.65, .55, .2), .6), .004) for x in range(-40, 40, 4)]; tr = mat("stone", (.66, .62, .53), .8, bump=.2); M = [surf("red_brick_03", 2.2, (.34, .13, .08)), surf("painted_brick", 2.2, (.5, .5, .45)), surf("brick_wall_006", 2.2, (.4, .25, .17)), surf("yellow_plaster", 2.6, (.6, .48, .28))]; x = -27; names = {-9: "HARLOW HARDWARE", 0: C.kw.get("name", "PRUITT CLOCK & RADIO REPAIR"), 9: "CREEKSIDE DINER", 18: "FAIR FARES TRAVEL", -18: "BOOKS & BAIT"}
     for i in range(7):

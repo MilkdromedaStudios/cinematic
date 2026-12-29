@@ -1,7 +1,7 @@
 """python -m unittest discover tests   (CINE_SMOKE=1 also renders a small film)"""
 import os, pathlib, subprocess, sys, tempfile, time, unittest
 ROOT = pathlib.Path(__file__).resolve().parent.parent; sys.path.insert(0, str(ROOT))
-from cine import assets, audio, ff, lang, plan, sets
+from cine import assets, audio, ff, fountain, lang, plan, sets
 HEAD = "cast a = girl\ncast b = boy\nscene kitchen\nset a .5,0 face=b\nset b -.5,0 face=a\n"
 P = lambda t: plan.plan(HEAD+t, tts=False)
 
@@ -16,6 +16,18 @@ class Language(unittest.TestCase):
         for code, word in (("shot ms zed", "zed"), ("shot ms a\na flyy", "flyy"), ("shot ms a\na (sad: hi", "understand"), ("shot blah a", "size"), ('title "x', "quote"), ("scene mars", "mars"), ("prop q nonsense", "nonsense"), ("shot ms a\nfx nope", "nope"), ("shot ms a\na take stone", "stone"), ("zed: hi", "cast")):
             with self.assertRaises(lang.SceneError, msg=code) as e: P(code)
             self.assertIn(word, str(e.exception)); self.assertIn("line", str(e.exception))
+
+    def test_unknown_colours_are_caught_before_rendering(self):
+        for code in ("prop p poster color=blurple\nshot ms a", "cast c = girl topcolor=blurple", "light rimcolor=blurple"):
+            with self.assertRaises(lang.SceneError) as e: P(code)
+            self.assertIn("blurple", str(e.exception))
+
+class Import(unittest.TestCase):
+    def test_screenplay_becomes_a_film_and_hand_made_scenes_survive(self):
+        with tempfile.TemporaryDirectory() as d:
+            fountain.main(str(ROOT/"examples"/"lemonade.fountain"), d); f = sorted((pathlib.Path(d)/"scenes").glob("*.cine")); self.assertEqual(len(f), 2)
+            self.assertIn("cast sam = boy age=12", (pathlib.Path(d)/"cast.cine").read_text(encoding="utf-8")); self.assertIn("On one lemon?", f[0].read_text(encoding="utf-8")); p = plan.plan((pathlib.Path(d)/"movie.cine").read_text(encoding="utf-8"), base=d, tts=False); self.assertGreaterEqual(len(p.shots), 4)
+            f[1].write_text("# hand-made\n"+f[1].read_text(encoding="utf-8"), encoding="utf-8"); keep = f[1].read_text(encoding="utf-8"); fountain.main(str(ROOT/"examples"/"lemonade.fountain"), d); self.assertEqual(f[1].read_text(encoding="utf-8"), keep)
 
 class Planning(unittest.TestCase):
     def test_dialogue_sets_length(self):

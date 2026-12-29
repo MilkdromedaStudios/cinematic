@@ -44,7 +44,7 @@ TWO = {"hips", "crossed", "behind", "clasp", "pockets", "present", "shrug", "cla
 # expressions as face-unit weights
 def _lr(**k): return {f"{n}{s}": v for n, v in k.items() for s in ("Left", "Right")}
 MOODS = {
-    "neutral": {}, "happy": dict(_lr(mouthSmile=.62, cheekSquint=.4, eyeSquint=.18, browOuterUp=.12)), "smile": dict(_lr(mouthSmile=.42, cheekSquint=.2)), "laugh": dict(_lr(mouthSmile=.85, cheekSquint=.75, eyeSquint=.45), jawOpen=.28),
+    "neutral": dict(_lr(mouthSmile=.10, browOuterUp=.10, browDown=.14)), "happy": dict(_lr(mouthSmile=.62, cheekSquint=.4, eyeSquint=.18, browOuterUp=.12)), "smile": dict(_lr(mouthSmile=.42, cheekSquint=.2)), "laugh": dict(_lr(mouthSmile=.85, cheekSquint=.75, eyeSquint=.45), jawOpen=.28),
     "excited": dict(_lr(mouthSmile=.65, browOuterUp=.6, eyeWide=.4), browInnerUp=.4, jawOpen=.1), "sad": dict(_lr(mouthFrown=.55, eyeSquint=.12), browInnerUp=.85, mouthShrugLower=.25), "cry": dict(_lr(mouthFrown=.8, eyeSquint=.5, mouthStretch=.35), browInnerUp=1, mouthShrugLower=.4),
     "angry": dict(_lr(browDown=.85, eyeSquint=.3, noseSneer=.35, mouthPress=.35, mouthFrown=.25)), "annoyed": dict(_lr(browDown=.45, eyeSquint=.35, mouthPress=.4), mouthLeft=.12), "surprised": dict(_lr(browOuterUp=.85, eyeWide=.8), browInnerUp=.8, jawOpen=.3),
     "scared": dict(_lr(eyeWide=.85, mouthStretch=.45, browOuterUp=.25), browInnerUp=.95, jawOpen=.14), "worried": dict(_lr(mouthFrown=.25, mouthPress=.2, browDown=.15), browInnerUp=.75), "smug": dict(mouthSmileLeft=.6, cheekSquintLeft=.3, browOuterUpRight=.55, eyeSquintLeft=.3, eyeSquintRight=.2),

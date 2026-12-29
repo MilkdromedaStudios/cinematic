@@ -9,7 +9,7 @@ import kit, chars, envs, props, anim, fx, camera
 from kit import R, rgb, light, link, empty
 from cine.config import CACHE
 from cine.sets import SETS
-ENV_REV = 9
+ENV_REV = 13
 def say(kind, **k): print("@@"+json.dumps(dict(k=kind, **k)), flush=True)
 
 # ---------------------------------------------------------------- devices and engines
@@ -69,7 +69,11 @@ def luminance(sc, S):
         r.resolution_x, r.resolution_y, r.filepath, r.image_settings.file_format, r.use_motion_blur, r.image_settings.color_mode = old
         if r.engine == "CYCLES": sc.cycles.samples = spp
         os.path.exists(p) and os.remove(p)
-    l = np.sort(a@np.array([.2126, .7152, .0722])); l = l[int(len(l)*.05):int(len(l)*.97)]; return float(np.exp(np.log(l+2e-4).mean()))
+    l = np.sort(a@np.array([.2126, .7152, .0722])); l = l[int(len(l)*.05):int(len(l)*.97)]; return float(np.exp(np.log(l+2e-4).mean())), float(l[int(len(l)*.90)])
+def target(env, tod, kw):
+    """brightness of the finished picture (mean log luminance): lit rooms stay readable at night, sunlit exteriors keep their colour"""
+    if SETS[env]["inside"]: return .15 if tod in ("night", "moonrise", "dusk", "evening") and env not in ("workshop", "bedroom_m", "bedroom_t") and kw.get("lights") != "off" else TARGET.get(tod, .14)
+    return TARGET.get(tod, .14)*(.78 if tod in ("day", "morning") else 1)
 TARGET = dict(day=.15, morning=.14, evening=.10, dusk=.08, night=.055, dawn=.095, overcast=.13, moonrise=.06)
 
 # ---------------------------------------------------------------- sets
@@ -79,7 +83,7 @@ def bake_env(e, S):
     if os.path.exists(p): return p
     sc = kit.fresh(); envs.build(e["env"], e["tod"], e.get("kw", {})); setup(sc, dict(S, engine="cycles", backend="CPU", blur=False)); m = SETS[e["env"]]; x0, y0, x1, y1 = m["bounds"]; cam = bpy.data.objects.new("probe", bpy.data.cameras.new("probe")); sc.collection.objects.link(cam); sc.camera = cam; cam.data.lens = 24; lum = []
     for a, b in (((min(1.4, x1*.4), max(y0+.35, -7), 1.6), (-.2, min(y1, 4), 1.2)), ((max(-2.5, x0*.7), max(y0+.5, -4), 1.6), (1.5, min(y1, 3), 1.0))): cam.location = a; cam.rotation_euler = (V(b)-V(a)).to_track_quat("-Z", "Y").to_euler(); lum.append(luminance(sc, S))
-    bpy.data.objects.remove(cam); t = envs.C.tod; sc["ev"] = max(-4, min(6.5, math.log2(TARGET.get(t, .14)/max(1e-5, math.sqrt(lum[0]*lum[1]))))); sc["tod"] = t
+    bpy.data.objects.remove(cam); t = envs.C.tod; sc["ev"] = max(-4, min(6.5, math.log2(target(e["env"], t, e.get("kw", {}))/max(1e-5, math.sqrt(lum[0][0]*lum[1][0]))))); sc["tod"] = t
     if e["env"] == "space": sc["ev"] = 0.0
     kit.save(p); return p
 
@@ -151,8 +155,8 @@ class Prop:
             if o.get("wiggle"): o.rotation_euler.z = o["wiggle"]*.25*(anim.nz(t, 3, 2.2)+(anim.nz(t, 4, 9)*3 if s.w.shake(t) or s.spec.get("quake") else 0)); blur and o.keyframe_insert("rotation_euler", frame=f)
             if o.get("lever"): o.rotation_euler.x = R(-28)+R(62)*max([anim.ss(a["t0"], a["t1"], t) for a in s.acts if a["k"] == "pull"] or [0]); blur and o.keyframe_insert("rotation_euler", frame=f)
         g = s.glow(t)
-        for m_ in s.cores: i = kit.bsdf(m_).inputs["Emission Strength"]; i.default_value = g*9; blur and i.keyframe_insert("default_value", frame=f)
-        for l in s.lamps: l.data.energy = g*l["glowlight"]*(1+.08*anim.nz(t, 6, 3))*9*max(.3, s.w.gain); blur and l.data.keyframe_insert("energy", frame=f)
+        for m_ in s.cores: i = kit.bsdf(m_).inputs["Emission Strength"]; i.default_value = g*5*s.w.gain**.6; blur and i.keyframe_insert("default_value", frame=f)
+        for l in s.lamps: l.data.energy = g*l["glowlight"]*(1+.08*anim.nz(t, 6, 3))*3.2*s.w.gain**.8; blur and l.data.keyframe_insert("energy", frame=f)
         if blur: [r.keyframe_insert(x, frame=f) for x in ("location", "rotation_quaternion")]
     def glow(s, t):
         g = float(s.spec.get("kw", {}).get("glow", 0) or 0)
@@ -218,14 +222,14 @@ class Shot:
         else:
             s.sc.view_settings.exposure = 0; ev = ev0
             if s.J["set"]["env"] not in ("space",):
-                m = math.log2(TARGET.get(s.sc.get("tod", "day"), .14)/max(1e-5, luminance(s.sc, s.S))); ev = ev0+max(-1.6, min(1.6, .5*(m-ev0)))
+                lo, hi = luminance(s.sc, s.S); m = math.log2(target(s.J["set"]["env"], s.sc.get("tod", "day"), s.J["set"].get("kw", {}))/max(1e-5, lo)); near = s.cam.kind in ("insert", "ecu"); ev = ev0+max(-2.6 if near else -1.6, min(1.6, (.8 if near else .5)*(m-ev0))); ev = max(ev0-3.5, min(ev, math.log2(1.3/max(1e-4, hi))))      # keep highlights inside the picture
             json.dump(dict(ev=ev), open(f+str(os.getpid()), "w")); os.replace(f+str(os.getpid()), f)
         s.ev = ev+float(L.get("exposure", 0)); s.sc.view_settings.exposure = s.ev
     def lamps(s, L):
         """film-style key / fill / rim for the people in frame, scaled to the exposure so that every set lights the same way"""
         if not s.w.actors or L.get("key") == "0": return
         t = s.J["dur"]*.45; eye, tg, _, foc, _ = s.cam.at(t); on = [n for n in s.cam.sub if n in s.w.actors] or list(s.w.actors); P = [s.w.actors[n].head_pos(x) for n in on for x in (t, 0, s.J["dur"])]; c = sum(P, V((0, 0, 0)))/len(P); wd = max((p-c).length for p in P); v = eye-c; v.z = 0; v = v.normalized() if v.length > .01 else V((0, -1, 0)); tod = s.sc.get("tod", "day"); night = tod in ("night", "moonrise", "dusk"); g = 2.0**(-s.ev); d = 1.7+wd*1.1; d = min(d, 4.5)
-        kc = rgb(L["color"]) if L.get("color") else kit.kelvin(dict(day=5600, morning=5300, evening=4000, night=4600, dusk=5200, dawn=3900, overcast=6200, moonrise=6500).get(tod, 5000)); rc = rgb(L["rimcolor"]) if L.get("rimcolor") else kit.kelvin(7800 if night else 6200); want = (.085 if night else .105)*float(L.get("level", 1)); side = -1 if L.get("side") == "left" else 1; x0, y0, x1, y1 = SETS[s.J["set"]["env"]]["bounds"]; ins = SETS[s.J["set"]["env"]]["inside"]
+        kc = rgb(L["color"]) if L.get("color") else kit.kelvin(dict(day=5600, morning=5300, evening=4000, night=4600, dusk=5200, dawn=3900, overcast=6200, moonrise=6500).get(tod, 5000)); rc = rgb(L["rimcolor"]) if L.get("rimcolor") else kit.kelvin(7800 if night else 6200); out = not SETS[s.J["set"]["env"]]["inside"]; want = (.085 if night else .055 if out and tod in ("day", "morning") else .105)*float(L.get("level", 1)); side = -1 if L.get("side") == "left" else 1; x0, y0, x1, y1 = SETS[s.J["set"]["env"]]["bounds"]; ins = SETS[s.J["set"]["env"]]["inside"]
         def lamp(ang, el, k, col, size, nm):
             if k <= 0: return
             q = anim.rz(R(ang))@v; loc = c+q*d*math.cos(R(el))+V((0, 0, d*math.sin(R(el))))
