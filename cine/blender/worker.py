@@ -5,6 +5,7 @@ HERE = os.path.dirname(os.path.abspath(__file__)); sys.path[:0] = [HERE, os.path
 import bpy
 import numpy as np
 from mathutils import Vector as V, Matrix, Quaternion
+from bpy_extras.object_utils import world_to_camera_view
 import kit, chars, envs, props, anim, body, fx, camera, shine
 from kit import R, rgb, light, link, empty
 from cine.config import CACHE
@@ -63,8 +64,8 @@ def setup(sc, S):
         try: v.look = lk; break
         except TypeError: pass
 
-def luminance(sc, S):
-    """mean log luminance of a thumbnail of the current camera view"""
+def luminance(sc, S, faces=()):
+    """mean log luminance of a thumbnail of the current camera view, its highlights, and the lit side of the brightest face (centre, radius)"""
     r = sc.render; old = (r.resolution_x, r.resolution_y, r.filepath, r.image_settings.file_format, r.use_motion_blur, r.image_settings.color_mode); r.resolution_x, r.resolution_y = 96, 54; r.use_motion_blur = False; p = os.path.join(bpy.app.tempdir or str(CACHE), f"probe_{os.getpid()}.hdr"); r.image_settings.file_format = "HDR"; r.filepath = p; spp = sc.cycles.samples if r.engine == "CYCLES" else sc.eevee.taa_render_samples
     if r.engine == "CYCLES": sc.cycles.samples = 12
     try:
@@ -73,11 +74,16 @@ def luminance(sc, S):
         r.resolution_x, r.resolution_y, r.filepath, r.image_settings.file_format, r.use_motion_blur, r.image_settings.color_mode = old
         if r.engine == "CYCLES": sc.cycles.samples = spp
         os.path.exists(p) and os.remove(p)
-    l = np.sort(a@np.array([.2126, .7152, .0722])); l = l[int(len(l)*.05):int(len(l)*.97)]; return float(np.exp(np.log(l+2e-4).mean())), float(l[int(len(l)*.90)])
+    l = a@np.array([.2126, .7152, .0722]); P = l.reshape(54, 96); Y, X = np.mgrid[:54, :96]; F = 0
+    for c, rad in faces:
+        u, v, z = world_to_camera_view(sc, sc.camera, V(c)); w = world_to_camera_view(sc, sc.camera, V(c)+sc.camera.matrix_world.to_3x3()@V((rad, 0, 0))).x-u
+        if z > .05: q = P[(X+.5-u*96)**2+(Y+.5-v*54)**2 < (w*96)**2]; F = max(F, float(np.percentile(q, 75))) if len(q) >= 6 else F
+    l = np.sort(l); l = l[int(len(l)*.05):int(len(l)*.97)]; return float(np.exp(np.log(l+2e-4).mean())), float(l[int(len(l)*.90)]), F
 def target(env, tod, kw):
     """brightness of the finished picture (mean log luminance): lit rooms stay readable at night, sunlit exteriors keep their colour"""
     if SETS[env]["inside"]: return .15 if tod in ("night", "moonrise", "dusk", "evening") and env not in ("workshop", "bedroom_m", "bedroom_t") and kw.get("lights") != "off" else TARGET.get(tod, .14)
     return TARGET.get(tod, .14)*(.78 if tod in ("day", "morning") else 1)
+FACE = .36      # the sunlit side of a face keeps its colour instead of burning out
 TARGET = dict(day=.15, morning=.14, evening=.10, dusk=.08, night=.055, dawn=.095, overcast=.13, moonrise=.06)
 
 # ---------------------------------------------------------------- sets
@@ -254,7 +260,9 @@ class Shot:
         else:
             s.sc.view_settings.exposure = 0; ev = ev0
             if s.J["set"]["env"] not in ("space",):
-                lo, hi = luminance(s.sc, s.S); m = math.log2(target(s.J["set"]["env"], s.sc.get("tod", "day"), s.J["set"].get("kw", {}))/max(1e-5, lo)); near = s.cam.kind in ("insert", "ecu"); ev = ev0+max(-2.6 if near else -1.6, min(1.6, (.8 if near else .5)*(m-ev0))); ev = max(ev0-3.5, min(ev, math.log2(1.3/max(1e-4, hi))))      # keep highlights inside the picture
+                t = s.J["dur"]*.4; on = [s.w.actors[n] for n in s.cam.sub if n in s.w.actors]
+                for a in s.w.actors.values(): a.key(1, t, True, False)
+                bpy.context.view_layer.update(); lo, hi, face = luminance(s.sc, s.S, [(a.head_pos(t), .055) for a in on]); m = math.log2(target(s.J["set"]["env"], s.sc.get("tod", "day"), s.J["set"].get("kw", {}))/max(1e-5, lo)); near = s.cam.kind in ("insert", "ecu"); ev = ev0+max(-2.6 if near else -1.6, min(1.6, (.8 if near else .5)*(m-ev0))); ev = max(ev0-3.5, min(ev, math.log2(1.3/max(1e-4, hi)), math.log2(FACE/max(1e-4, face))))      # keep highlights inside the picture
             json.dump(dict(ev=ev), open(f+str(os.getpid()), "w")); os.replace(f+str(os.getpid()), f)
         s.ev = ev+float(L.get("exposure", 0)); s.sc.view_settings.exposure = s.ev
     def lamps(s, L):

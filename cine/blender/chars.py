@@ -7,7 +7,7 @@ from mathutils import Vector, Matrix
 import kit, skin, strands
 from kit import mat, tex_mat, rgb, R
 from cine.config import ASSETS, CACHE
-REV = 21
+REV = 24
 MH = ASSETS/"mh"
 HAIR = dict(short="short02", crew="short01", side="short04", neat="short03", messy="cortu_short_messy_hair", afro="afro01", bob="bob01", bangs="toigo_blunt_bob_with_bangs", long="long01", straight="culturalibre_hair_01",
             ponytail="ponytail01", bun="rehmanpolanski_hair_bun_brown", braid="braid01", braids="elvs_double_mh_braid", french="elvs_french_braid_variation", shag="culturalibre_hair_05", curls="cortu_strawberry_cloud_hair", swept="culturalibre_hair_02", bob2="toigo_curled_under_bob")
@@ -106,9 +106,22 @@ def _pattern(m, kind, col):
     else: x.inputs[6].default_value = I.default_value
     L(x.outputs[2], I)
 
+def under(h, cloth, co, n):
+    """skin that lies close under a garment on every side can never be seen, but would push through where a knee or an elbow bends"""
+    from mathutils.bvhtree import BVHTree
+    T = [BVHTree.FromPolygons([v.co for v in o.data.vertices], [p.vertices[:] for p in o.data.polygons]) for o in cloth]; hid = np.zeros(n, bool); h.data.update()
+    for v in h.data.vertices[:13380]:
+        p = Vector(co[v.index]); q = v.normal
+        for t in T:
+            r = t.ray_cast(p-q*.004, q, .034)
+            if r[0] is not None: hid[v.index] = True; break
+    E = np.array([e.vertices[:] for e in h.data.edges])
+    for _ in range(3):      # keep a margin inside collars, cuffs and hems
+        open_ = ~hid; x = open_[E[:, 0]] | open_[E[:, 1]]; hid[E[x].ravel()] = False
+    return hid
 def skin_mat(rec, age, female):
-    tone = rec.get("skin", "light"); base, tint = SKIN.get(tone, SKIN["light"]); a = "young" if age < 38 else "middleage" if age < 60 else "old"; d = MH/"skins"/f"{a}_{base}_{'female' if female else 'male'}"; dark = tone in ("dark", "deep", "brown")
-    f = next(p for p in sorted(d.glob("*.png")))
+    tone = rec.get("skin", "light"); base, tint = SKIN.get(tone, SKIN["light"]); a = "young" if age < 38 else "middleage" if age < 60 else "old"; d = MH/"skins"/f"{a}_{base}_{'female' if female or age < 16 else 'male'}"; dark = tone in ("dark", "deep", "brown")
+    f = next(p for p in sorted(d.glob("*.png")))      # (the male photographs have a shaved beard: no good for a boy)
     if a == "young" and base == "caucasian" and tone != "brown": tint = tuple(x*y for x, y in zip(tint, (1, .94, .88)))
     seed = int(hashlib.sha1(json.dumps(rec, sort_keys=True).encode()).hexdigest()[:6], 16); num = lambda k, v: float(rec.get(k, v))
     col, det = skin.bake(f, tint, age, female, num("freckles", .35 if tone == "fair" and age < 30 else 0), num("stubble", 0 if female or age < 19 else .30), num("blush", 1), seed, 1024 if kit.TEX <= 512 else 2048, dark)
@@ -269,6 +282,7 @@ def build(rec):
     dead = np.zeros(n, bool); dead[13380:] = True; dg = {v.index for v in h.vertex_groups if v.name.startswith("Delete")}
     for v in h.data.vertices:
         if any(q.group in dg for q in v.groups): dead[v.index] = True
+    dead |= under(h, [o for o in parts if o["role"] == "cloth"], co, n)
     for md in list(h.modifiers):
         if md.type in ("MASK", "SUBSURF"): h.modifiers.remove(md)
     eb = np.array([co[i] for i in range(n)])  # base coordinates incl. helpers

@@ -210,7 +210,10 @@ class Actor:
         rest = {"sit": "lap", "slouch": "lap", "floor": "knees", "hugknees": "knees", "kneel": "lap", "kneel2": "lap", "crouch": "knees", "lean": "work", "leanback": "crossed", "situp": "lap", "ride": "push"}
         g0 = s._at(t); a, b = rest.get(g0.get("pose0", g0["pose"])[0]), rest.get(pose)
         if a and wp < 1: lay(ARMS[a], 1-wp if a != b else 1)
-        if b: lay(ARMS[b], wp if a != b or wp >= 1 else 1)
+        if b:
+            on = None
+            if pose == "kneel2": p0, y0, _, _ = s.root(t); on = p0+fwd(y0)*.19*s.leg+rz(y0)@V((side*s.hw*1.3, 0, 0))+V((0, 0, .51*s.leg+s.ank))      # on the thigh itself, however far the back leans
+            lay(ARMS[b], wp if a != b or wp >= 1 else 1, on)
         if u is not None:
             w = min(1, ss(0, .8, u) if g["es"] else 1, ss(0, .8, g["N"]-u) if g["ee"] else 1); lead = 1 if ("l" if s.seed % 2 else "r") == sd else -1; sw = lead*math.cos(math.pi*u); amp = dict(run=.34, sprint=.42, sneak=.08, slow=.13, march=.34).get(g["style"], .23)
             q = dict(HANG); q["pos"] = V((.12, .10+sw*amp, -.93+.14*abs(sw)*amp*2))
