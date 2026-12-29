@@ -1,0 +1,232 @@
+"""Character baker: a cast recipe -> one cached .blend (rigged body, fitted wardrobe, 74 face shapes, eye bones)."""
+import glob, hashlib, json, math, os, re, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import bpy, bmesh
+import numpy as np
+from mathutils import Vector, Matrix
+import kit
+from kit import mat, tex_mat, rgb, R
+from cine.config import ASSETS, CACHE
+REV = 9
+MH = ASSETS/"mh"
+HAIR = dict(short="short02", crew="short01", side="short04", neat="short03", messy="cortu_short_messy_hair", afro="afro01", bob="bob01", bangs="toigo_blunt_bob_with_bangs", long="long01", straight="culturalibre_hair_01",
+            ponytail="ponytail01", bun="rehmanpolanski_hair_bun_brown", braid="braid01", braids="elvs_double_mh_braid", french="elvs_french_braid_variation", shag="culturalibre_hair_05", curls="cortu_strawberry_cloud_hair", swept="culturalibre_hair_02", bob2="toigo_curled_under_bob")
+TOPS = dict(tshirt="toigo_basic_tucked_t-shirt", polo="namuhekam_male_polo_shirt", sweater="toigo_fisherman_sweater")
+PANTS = dict(slacks="toigo_wool_pants", jeans="toigo_wool_pants", cargo="cortu_cargo_pants")
+SUITS = dict(tee_jeans="male_casualsuit04", longsleeve_jeans="male_casualsuit02", stripes_jeans="male_casualsuit03", jacket_jeans="male_casualsuit05", denim="male_casualsuit01", plain_jeans="male_casualsuit06",
+             girl_tee_jeans="female_casualsuit01", blouse_skirt="female_elegantsuit01", suit="male_elegantsuit01", suit2="toigo_male_suit_3", suit3="toigo_male_suit_tie_", bowtie="toigo_suit_with_jacket_and_bowtie",
+             suit_f="toigo_female_double-", suit_f2="toigo_female_suit_2", overalls="male_worksuit01", track="female_sportsuit01", dress="toigo_shift_dress")
+SHOES = dict(brown="shoes01", boots="shoes02", black="shoes03", loafers="shoes04", sneakers="shoes05", trainers="shoes06")
+GLASSES = dict(yes="spamrakuen_tbm_glasses_frames_01", square="spamrakuen_tbm_glasses_frames_01", round="toigo_round_glasses_leopard", thin="kwnet_at_optical_glasses", library="frankyaye_glasses_library_male")
+SKIN = dict(fair=("caucasian", (1, .96, .93)), light=("caucasian", (.93, .85, .79)), tan=("caucasian", (.70, .56, .46)), olive=("caucasian", (.80, .69, .56)), brown=("caucasian", (.47, .335, .25)), asian=("asian", (.95, .88, .80)), dark=("african", (1, 1, 1)), deep=("african", (.7, .66, .62)))
+RACE = dict(caucasian=(.05, .9, .05), asian=(.9, .05, .05), african=(.05, .05, .9), indian=(.35, .5, .15), latino=(.4, .45, .15), mixed=(.33, .34, .33))
+
+def find(cat, name):
+    d = MH/cat; c = [d/name] if (d/name).is_dir() else sorted(d.glob(name+"*"))
+    if not c: raise SystemExit(f"@@fatal character part '{name}' not found in {cat}")
+    return os.fspath(sorted(c[0].glob("*.mhclo"))[0])
+
+def mhmat(clo):
+    """textures of an asset: dict(diffuse, normal, transparent)"""
+    d = os.path.dirname(clo); f = glob.glob(glob.escape(d)+"/*.mhmat"); o = {}
+    for l in open(clo, encoding="utf-8", errors="replace"):
+        if l.startswith("material "): f = [os.path.join(d, l.split(None, 1)[1].strip())]+f; break
+    for p in f:
+        if not os.path.exists(p): continue
+        for l in open(p, encoding="utf-8", errors="replace"):
+            w = l.split(None, 1)
+            if len(w) == 2 and w[0] in ("diffuseTexture", "normalmapTexture", "bumpmapTexture"):
+                q = os.path.normpath(os.path.join(os.path.dirname(p), w[1].strip().replace("\\", "/")))
+                if os.path.exists(q): o.setdefault(w[0][:4], q)
+            if w and w[0] == "diffuseColor" and len(w) > 1: o["col"] = tuple(float(x) for x in w[1].split()[:3])
+        break
+    return o
+
+def mapping(clo, nverts):
+    """mhclo vertex mapping -> (idx (n,3), weight (n,3))"""
+    I, W, on = [], [], False
+    for l in open(clo, encoding="utf-8", errors="replace"):
+        w = l.split()
+        if not w: continue
+        if w[0] == "verts": on = True; continue
+        if not on: continue
+        try: v = [float(x) for x in w]
+        except ValueError:
+            if I: break
+            continue
+        if len(v) == 1: I.append((int(v[0]),)*3); W.append((1, 0, 0))
+        elif len(v) >= 6: I.append(tuple(int(x) for x in v[:3])); W.append(v[3:6])
+        if len(I) == nverts: break
+    return np.array(I), np.array(W, float)
+
+def target(path, n):
+    D = np.zeros((n, 3))
+    for l in open(path):
+        w = l.split()
+        if len(w) == 4 and w[0].isdigit(): x, y, z = map(float, w[1:]); D[int(w[0])] = (x*.1, -z*.1, y*.1)
+    return D
+
+def recolor(path, top=None, trim=None, bottom=None, kind=None):
+    """repaint the shirt part of the MakeHuman 'casual suit' atlases; also removes the project logo"""
+    from PIL import Image
+    if not (top or trim or bottom): top = "#3b5f8f"
+    h = hashlib.sha1(f"{path}{top}{trim}{bottom}{kit.TEX}r2".encode()).hexdigest()[:12]; out = CACHE/"tex"/f"suit_{h}.png"
+    if out.exists(): return os.fspath(out)
+    im = Image.open(path).convert("RGB"); im.thumbnail((kit.TEX, kit.TEX)); A = np.asarray(im).astype(float)/255; H, W, _ = A.shape
+    y, x = np.mgrid[0:H, 0:W]; y = y/H; x = x/W; g = lambda c: np.array(rgb(c))**(1/2.2)
+    sleeve = (x > .775) & ((y < .41) if "suit04" in path else (y > .55) if "female_casualsuit01" in path else True); shirt = (y < (.43 if "female" in path else .405)) | sleeve
+    lum = A.mean(2, keepdims=True); orange = (A[..., 0] > A[..., 2]+.12) & shirt; logo = (y < .32) & (y > .08) & (abs(x-(.58 if "male_c" in path and "female" not in path else .79)) < .12)
+    if top: base = lum[shirt & ~orange & ~logo]; m = np.median(base) if len(base) else .35; k = np.clip(.75+.25*lum/m, .7, 1.2); A = np.where(shirt[..., None], g(top)*np.where(logo[..., None], 1, k), A)
+    if trim or top: A = np.where((orange & ~logo)[..., None], g(trim or top)*np.clip(.6+.8*lum, .6, 1.2), A)
+    if bottom: j = ~shirt; m = max(.05, np.median(lum[j])); A = np.where(j[..., None], np.clip(g(bottom)*(lum/m)**.8, 0, 1), A)
+    out.parent.mkdir(parents=True, exist_ok=True); tmp = out.with_name(f"{os.getpid()}{out.name}"); Image.fromarray((np.clip(A, 0, 1)*255).astype("u1")).save(tmp); os.replace(tmp, out); return os.fspath(out)
+
+def cloth_mat(clo, tint=None, pattern=None, tint2=None, limit=None, atlas=None, nstr=1.0):
+    t = mhmat(clo); name = os.path.basename(clo)[:-6]; d = atlas or t.get("diff")
+    if not d: m = mat(name, tint or t.get("col", (.3, .3, .32)), .85, sheen=.15, bump=.15, bscale=900)
+    else:
+        tn = None
+        if tint and not atlas:   # keep the fabric's shading, replace its colour
+            from PIL import Image
+            with Image.open(d) as im: a = np.asarray(im.convert("RGBA").resize((64, 64))).astype(float)/255; a = a[a[..., 3] > .5] if (a[..., 3] > .5).any() else a.reshape(-1, 4); L = max(.03, float(np.median((a[:, :3]**2.2)@[.21, .72, .07])))
+            tn = tuple(min(12, c/L) for c in rgb(tint))
+        m = tex_mat(name+str(tint), d, t.get("norm"), rv=.82, tint=tn, sat=0 if tn else 1, nstr=nstr, limit=limit); kit.bsdf(m).inputs["Sheen Weight"].default_value = .12
+    if pattern: _pattern(m, pattern, tint2 or "#e8e4d8")
+    return m
+def _pattern(m, kind, col):
+    t = kit.nodes(m); b = kit.bsdf(m); L = t.links.new; I = b.inputs["Base Color"]; src = I.links[0].from_socket if I.links else None; N = t.nodes.new
+    tc = N("ShaderNodeTexCoord"); sx = N("ShaderNodeSeparateXYZ"); L(tc.outputs["Object"], sx.inputs[0])
+    def band(sock, freq, duty):
+        a = N("ShaderNodeMath"); a.operation = "MULTIPLY"; a.inputs[1].default_value = freq; L(sock, a.inputs[0]); f = N("ShaderNodeMath"); f.operation = "FRACT"; L(a.outputs[0], f.inputs[0]); c = N("ShaderNodeMath"); c.operation = "LESS_THAN"; c.inputs[1].default_value = duty; L(f.outputs[0], c.inputs[0]); return c.outputs[0]
+    if kind == "stripes": f = band(sx.outputs[2], 16, .42)
+    else:
+        a, c = band(sx.outputs[2], 13, .35), band(sx.outputs[0], 13, .35); s = N("ShaderNodeMath"); s.operation = "ADD"; L(a, s.inputs[0]); L(c, s.inputs[1]); h = N("ShaderNodeMath"); h.operation = "MULTIPLY"; h.inputs[1].default_value = .42; L(s.outputs[0], h.inputs[0]); f = h.outputs[0]
+    x = N("ShaderNodeMix"); x.data_type = "RGBA"; L(f, x.inputs[0]); x.inputs[7].default_value = (*rgb(col), 1)
+    if src: L(src, x.inputs[6])
+    else: x.inputs[6].default_value = I.default_value
+    L(x.outputs[2], I)
+
+def skin_mat(tone, age, female):
+    base, tint = SKIN.get(tone, SKIN["light"]); a = "young" if age < 38 else "middleage" if age < 60 else "old"; d = MH/"skins"/f"{a}_{base}_{'female' if female else 'male'}"
+    f = next(p for p in sorted(d.glob("*.png")) if "diffuse" in p.name.lower() or "skin" in p.name.lower() or True)
+    if a == "young" and base == "caucasian" and tone != "brown": tint = tuple(x*y for x, y in zip(tint, (1, .94, .88)))
+    m = tex_mat("skin", os.fspath(f), rv=.47, tint=tint, limit=max(1024, kit.TEX)); t = kit.nodes(m); b = kit.bsdf(m); I = b.inputs
+    I["Subsurface Weight"].default_value = .12 if tone in ("dark", "deep") else .2; I["Subsurface Radius"].default_value = (1, .35, .18); I["Subsurface Scale"].default_value = .009; I["Specular IOR Level"].default_value = .42
+    n = t.nodes.new("ShaderNodeTexNoise"); n.inputs["Scale"].default_value = 620; n.inputs["Detail"].default_value = 2; tc = t.nodes.new("ShaderNodeTexCoord"); p = t.nodes.new("ShaderNodeBump"); p.inputs["Strength"].default_value = .10 if age < 30 else .2; p.inputs["Distance"].default_value = .001
+    t.links.new(tc.outputs["Object"], n.inputs[0]); t.links.new(n.outputs[0], p.inputs["Height"]); t.links.new(p.outputs[0], I["Normal"]); return m
+
+def hair_mat(clo, color):
+    t = mhmat(clo); m = tex_mat("hair", t["diff"], rv=.55, alpha=True, limit=kit.TEX); b = kit.bsdf(m); T = kit.nodes(m); L = T.links.new
+    if color:
+        from PIL import Image
+        with Image.open(t["diff"]) as im: a = np.asarray(im.convert("RGBA").resize((128, 128))).astype(float)/255; a = a[a[..., 3] > .5]; lu = max(.004, float(np.median((a[:, :3]**2.2)@[.21, .72, .07])))
+        d = next(n for n in T.nodes if n.type == "TEX_IMAGE"); bw = T.nodes.new("ShaderNodeRGBToBW"); L(d.outputs[0], bw.inputs[0]); k = T.nodes.new("ShaderNodeMath"); k.operation = "MULTIPLY_ADD"; k.inputs[1].default_value = .75/lu; k.inputs[2].default_value = .25; L(bw.outputs[0], k.inputs[0])
+        c = T.nodes.new("ShaderNodeMath"); c.operation = "MINIMUM"; c.inputs[1].default_value = 3.2; L(k.outputs[0], c.inputs[0]); v = T.nodes.new("ShaderNodeVectorMath"); v.operation = "SCALE"; v.inputs[0].default_value = rgb(color); L(c.outputs[0], v.inputs[3]); L(v.outputs[0], b.inputs["Base Color"])
+    b.inputs["Specular IOR Level"].default_value = .35; b.inputs["Sheen Weight"].default_value = .1
+    return m
+
+def glass_mat(clo, col):
+    d = mhmat(clo).get("diff")
+    if not d or col: return mat("frames", col or "#15120f", .25, coat=.5)
+    return tex_mat("frames", d, rv=.2, alpha=True, coat=.5, limit=512)
+
+def eye_mats(color):
+    f = MH/"eyes"/"materials"/f"{color}_eye.png"
+    if not f.exists(): f = MH/"eyes"/"materials"/"brown_eye.png"
+    m = tex_mat("eye", os.fspath(f), rv=.12, alpha=True, coat=.6, limit=1024); kit.bsdf(m).inputs["Coat Roughness"].default_value = .02; return m
+
+def key(rec): return hashlib.sha1(json.dumps([REV, rec, kit.TEX], sort_keys=True).encode()).hexdigest()[:16]
+def path(rec): return os.fspath(CACHE/"chars"/f"{key(rec)}.blend")
+
+def build(rec):
+    """rec: gender(0 f..1 m), age, height, weight, muscle, race, skin, hair, haircolor, eyes, brows, outfit|top+bottom, colours, shoes, glasses"""
+    out = path(rec)
+    if os.path.exists(out): return out
+    kit.fresh(); H, T = kit.boot_mpfb(); g = lambda k, d=None: rec.get(k, d); age = float(g("age", 30)); fem = float(g("gender", .5)) < .5
+    M = T.get_default_macro_info_dict(); ag = .1875*age/10 if age < 10 else .1875+(age-10)*.0125 if age < 16 else .1875+(age-10)/15*.3125 if age < 25 else .5+min(1, (age-25)/65)*.5
+    M.update(gender=float(g("gender", .5)), age=ag, muscle=float(g("muscle", .5)), weight=float(g("weight", .5)), height=float(g("height", .5)), proportions=float(g("proportions", .6)))
+    r = RACE.get(g("race", "caucasian"), RACE["mixed"]); M["race"] = dict(asian=r[0], caucasian=r[1], african=r[2])
+    if "cupsize" in M: M["cupsize"], M["firmness"] = (.0, .5) if age < 14 else (.3, .6)
+    h = H.create_human(macro_detail_dict=M); td = ASSETS/"ext"/"mpfb"/"data"/"targets"
+    for tn, w in (g("shape") or {}).items():      # any MakeHuman detail target, e.g. nose/nose-scale-horiz-incr
+        p = glob.glob(os.fspath(td/(tn+".target*")))
+        if p: T.load_target(h, p[0], weight=float(w), name=os.path.basename(tn))
+    rig = H.add_builtin_rig(h, "game_engine"); parts = []
+    def add(cat, name, typ, m, role):
+        clo = find(cat, name); o = H.add_mhclo_asset(clo, h, asset_type=typ, subdiv_levels=0); o.data.materials.clear(); o.data.materials.append(m(clo) if callable(m) else m)
+        for p in o.data.polygons: p.material_index = 0
+        o["role"] = role; o["clo"] = clo; parts.append(o); return o
+    eyes = add("eyes", "high-poly", "Eyes", lambda c: eye_mats(g("eyes", "brown")), "eyes")
+    hc = g("haircolor"); grey = age > 55 and not hc
+    browc = g("browcolor", hc or ("#77716a" if grey else "#1c120b"))
+    add("eyebrows", f"eyebrow{int(g('brows', 1)):03d}", "Eyebrows", lambda c: hair_mat(c, browc), "face"); add("eyelashes", "eyelashes02", "Eyelashes", lambda c: hair_mat(c, "#0a0706"), "face")
+    add("teeth", "teeth_base", "Teeth", lambda c: tex_mat("teeth", mhmat(c)["diff"], rv=.25, coat=.4, limit=512, tint=(.86, .82, .74)), "face"); add("tongue", "tongue01", "Tongue", lambda c: tex_mat("tongue", mhmat(c)["diff"], rv=.35, coat=.3, limit=512), "face")
+    if g("hair", "short") not in ("none", "bald"): add("hair", HAIR.get(g("hair", "short"), g("hair", "short")), "Hair", lambda c: hair_mat(c, hc or ("#8d8982" if grey else None)), "hair")
+    if g("outfit"):
+        n = SUITS.get(g("outfit"), g("outfit")); atlas = "casualsuit04" in n or "casualsuit02" in n or n == "female_casualsuit01"
+        add("clothes", n, "Clothes", lambda c: cloth_mat(c, None if atlas else g("topcolor"), g("pattern"), g("patterncolor"), atlas=recolor(mhmat(c)["diff"], g("topcolor"), g("trim"), g("bottomcolor")) if atlas else None), "cloth")
+    else:
+        add("clothes", PANTS.get(g("bottom", "slacks"), g("bottom", "slacks")), "Clothes", lambda c: cloth_mat(c, g("bottomcolor", "denim")), "cloth")
+        add("clothes", TOPS.get(g("top", "tshirt"), g("top", "tshirt")), "Clothes", lambda c: cloth_mat(c, g("topcolor", "blue"), g("pattern"), g("patterncolor")), "cloth")
+        o = parts[-1]; nv = len(o.data.vertices); v = np.empty(nv*3); o.data.vertices.foreach_get("co", v); v = v.reshape(-1, 3); nn = np.empty(nv*3); o.data.vertices.foreach_get("normal", nn); nn = nn.reshape(-1, 3)
+        tall = np.ptp(v[:, 2]); z0 = v[:, 2].min(); w = np.clip((z0+.45*tall-v[:, 2])/(.45*tall), 0, 1); arm = np.abs(v[:, 0]) > np.abs(v[w > .5][:, 0]).max()+.02; w[arm] = 0; v += nn*(.0015+.011*np.minimum(1, w*2.2))[:, None]; v[:, 2] -= .13*tall*np.clip(w*1.5-.5, 0, 1); o.data.vertices.foreach_set("co", v.ravel())
+    shoes = add("clothes", SHOES.get(g("shoes", "sneakers"), g("shoes", "sneakers")), "Clothes", lambda c: cloth_mat(c, g("shoecolor")), "shoes")
+    if g("glasses"): add("clothes", GLASSES.get(g("glasses"), g("glasses")), "Clothes", lambda c: glass_mat(c, g("glassescolor")), "glasses")
+    if g("hat"): add("clothes", {"fedora": "fedora01"}.get(g("hat"), g("hat")), "Clothes", lambda c: cloth_mat(c, g("hatcolor")), "hair")
+    h.data.materials.clear(); h.data.materials.append(skin_mat(g("skin", "light"), age, fem))
+    for p in h.data.polygons: p.material_index = 0
+    # --- flatten: macro shape keys -> basis, drop helper and covered vertices
+    n = len(h.data.vertices); k = h.shape_key_add(name="mix", from_mix=True); co = np.empty(n*3); k.data.foreach_get("co", co); co = co.reshape(-1, 3); h.shape_key_clear(); h.data.vertices.foreach_set("co", co.ravel())
+    dead = np.zeros(n, bool); dead[13380:] = True; dg = {v.index for v in h.vertex_groups if v.name.startswith("Delete")}
+    for v in h.data.vertices:
+        if any(q.group in dg for q in v.groups): dead[v.index] = True
+    for md in list(h.modifiers):
+        if md.type in ("MASK", "SUBSURF"): h.modifiers.remove(md)
+    eb = np.array([co[i] for i in range(n)])  # base coordinates incl. helpers
+    head = (eb[:13380, 2].max()-rig.data.bones["head"].head_local.z)
+    # --- face shapes: numpy deltas on the base mesh, carried to brows/lashes/teeth/tongue by their mhclo binding
+    scale = head/.205; files = sorted((MH/"targets"/"faceunits").glob("*.target"))+sorted((MH/"targets"/"visemes").glob("*.target")); shapes = {}
+    for f in files:
+        nm = f.stem
+        if f.parent.name == "visemes": nm = "V%02d" % int(nm.rsplit("_", 1)[1])
+        shapes[nm] = target(f, n)*scale
+    def keys(o, idx, deltas):
+        m = len(o.data.vertices); b = np.empty(m*3); o.data.vertices.foreach_get("co", b); o.shape_key_add(name="Basis")
+        for nm, D in deltas:
+            if np.abs(D).max() < 2e-5: continue
+            s = o.shape_key_add(name=nm); s.data.foreach_set("co", b+D.ravel()); s.value = 0
+    keep = np.nonzero(~dead)[0]; bm = bmesh.new(); bm.from_mesh(h.data); bm.verts.ensure_lookup_table(); bmesh.ops.delete(bm, geom=[bm.verts[i] for i in np.nonzero(dead)[0]], context="VERTS"); bm.to_mesh(h.data); bm.free(); assert len(h.data.vertices) == len(keep)
+    keys(h, None, [(a, D[keep]) for a, D in shapes.items()]); h["role"] = "body"
+    for o in parts:
+        for md in list(o.modifiers):
+            if md.type != "ARMATURE": o.modifiers.remove(md)
+        if o["role"] == "face":
+            I, W = mapping(o["clo"], len(o.data.vertices))
+            if len(I) == len(o.data.vertices): keys(o, None, [(a, (D[I]*W[..., None]).sum(1)) for a, D in shapes.items()])
+    # --- eye bones
+    ec = np.empty(len(eyes.data.vertices)*3); eyes.data.vertices.foreach_get("co", ec); ec = ec.reshape(-1, 3); cen = {}
+    for sd, q in (("l", ec[:, 0] > 0), ("r", ec[:, 0] < 0)): b = ec[q]; cen[sd] = (b.max(0)+b.min(0))/2; cen[sd][1] = b[:, 1].max()-(b[:, 0].max()-b[:, 0].min())/2
+    bpy.context.view_layer.objects.active = rig; bpy.ops.object.mode_set(mode="EDIT")
+    for sd, c in cen.items(): b = rig.data.edit_bones.new("eye_"+sd); b.head = c; b.tail = c+np.array((0, -.03, 0)); b.parent = rig.data.edit_bones["head"]
+    bpy.ops.object.mode_set(mode="OBJECT"); eyes.vertex_groups.clear()
+    for sd in "lr": eyes.vertex_groups.new(name="eye_"+sd).add([i for i in range(len(ec)) if (ec[i, 0] > 0) == (sd == "l")], 1, "REPLACE")
+    for vg in [v for v in h.vertex_groups if v.name not in rig.data.bones]: h.vertex_groups.remove(vg)
+    # --- metadata used by the animation solver and the framing code
+    sv = np.empty(len(shoes.data.vertices)*3); shoes.data.vertices.foreach_get("co", sv); sv = sv.reshape(-1, 3); hv = eb[:13380]
+    rig["sole"] = float(sv[:, 2].min()); rig["foot_front"] = float(-sv[:, 1].min()); rig["foot_back"] = float(sv[:, 1].max()); rig["height"] = float(hv[:, 2].max()); rig["eye_z"] = float(cen["l"][2]); rig["eye_y"] = float(cen["l"][1])
+    rig["butt"] = float(rig.data.bones["pelvis"].head_local.z-hv[(abs(hv[:, 0]) < .12*rig["height"]) & (hv[:, 1] > 0)][:, 2].min()) if False else .09*rig["height"]
+    for md in h.modifiers: md.show_viewport = True
+    rig.name = "RIG"; h.name = "BODY"; bpy.context.view_layer.update()
+    c = bpy.data.collections.new("CHAR"); bpy.context.scene.collection.children.link(c)
+    for o in [rig, h, *parts]:
+        for q in list(o.users_collection): q.objects.unlink(o)
+        c.objects.link(o)
+        if o is not rig and o.parent is not rig: o.parent = rig
+        for p in [p for p in o.keys() if p not in ("role", "sole", "foot_front", "foot_back", "height", "eye_z", "eye_y", "butt")]:
+            try: del o[p]
+            except Exception: pass
+    bpy.ops.outliner.orphans_purge(do_recursive=True); kit.save(out); return out
+
+if __name__ == "__main__":
+    a = sys.argv[sys.argv.index("--")+1:]; kit.TEX = int(a[1])
+    for r in json.load(open(a[0], encoding="utf-8")): print("@@char", build(r), flush=True)

@@ -1,0 +1,9 @@
+# Python 3.13 (the installers fetch it when it is missing)
+bpy==5.3.1
+numpy
+pillow
+psutil
+imageio-ffmpeg
+onnxruntime
+espeakng-loader
+phonemizer-fork

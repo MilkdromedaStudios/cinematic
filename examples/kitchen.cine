@@ -1,0 +1,24 @@
+# Dialogue, lip sync, props, a walk and automatic cameras in about ten seconds.
+movie "The Last Cookie" fps=24
+cast maya = girl age=12 hair=braids topcolor=mustard skin=tan
+cast theo = boy age=12 hair=messy haircolor=ginger topcolor=teal skin=fair
+
+scene kitchen morning "Saturday"
+set maya sit1
+set theo door face=maya
+prop mug mug at=table+0.5,0.1
+music playful vol=.6
+
+shot wide maya theo move=push
+fade in 0.6
+maya (smile): I saved you the last cookie.
+theo walk maya
+theo (surprised): You what? You never save me anything!
+
+shot cu maya
+maya (smug): Well. I licked it first.
+
+shot two maya theo
+theo facepalm
+theo (laugh): Of course you did.
+fade out 0.8

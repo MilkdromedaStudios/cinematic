@@ -1,0 +1,15 @@
+movie "Smoke Test" fps=12 res=160x90 quality=draft
+cast ann = woman hair=bob topcolor=teal outfit=tee_jeans
+cast bob = boy age=12 topcolor=red
+scene kitchen day
+set ann .5,0 face=bob
+set bob -.6,0 face=ann
+prop ball ball at=0,0,1.2
+shot two ann bob move=push
+title "Smoke"
+ann (happy): Hello Bob.
+@.2 ball drop
+sfx bell
+shot cu bob
+bob (surprised): Oh!
+fade out .3
